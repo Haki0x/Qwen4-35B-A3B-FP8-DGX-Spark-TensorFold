@@ -270,3 +270,43 @@ MTP 1, MTP 3, lean prefill, both DFlash2 settings and the rebuilt stock control 
 - First timing attempt failed before collecting samples because the client used the wrong completion-count field. The corrected runs read the API usage counter and started from fresh servers. No failed leg was counted as a timing.
 - An experimental compaction proxy passed eight tests and six routine cases. A long recall success fit inside the server’s true window and did not exercise compaction. Forced small-window recall was inconsistent, including paired failures with and without compaction. No quality benefit established.
 - The [FitQ comment](https://x.com/lasse_ai/status/2131837742921232712) and [independent vLLM measurements](https://runtimenotes.com/blog/beyond-tokens-per-second-qwen4-35b-a3b-on-a-gb10/) suggested checking the verifier ceiling, one-token MTP and structured output. FitQ was not measured here. Its reported acceptance cannot be compared directly to the NVFP4 data.
+
+### Decoder speed seen by each user
+
+I rechecked 2,550 requests from the December 12–13 timing series. The engine reports decode time for the tokens after the first. The table separates the rate for one coding user from the throughput of an entire batch. It also shows the time to **finish** a separate 64-token summary with about 63K input tokens.
+
+| Drafter | Code decode per user, 1 / 2 / 4 sessions (tok/s) | Cold summary (s) | Immediate repeat (s) |
+|---|---:|---:|---:|
+| MTP 1 | 57.49 / 47.65 / 35.92 | 16.031 | 1.441 |
+| MTP 4 | 79.26 / 61.63 / 44.07 | 15.897 | **1.307** |
+| DFlash2 cap 5 | 64.29 / 50.01 / 35.71 | 13.793 | 1.534 |
+| DFlash2 cap 7 | 64.08 / 49.91 / 35.72 | 13.794 | 1.535 |
+
+These are the same regular-prefill cap runs as above. For the 192-token code replies I took the median rate across users per launch, averaged the two matching launches of each arm per round, then took the median of five rounds. For example, the four-session MTP 4 batch finished at 161.59 tok/s across clients including startup. Each user saw about 44.07 tok/s after the first token.
+
+The two DFlash2 caps were effectively tied. DFlash2 7 finished the cold summary 2.10 seconds sooner than MTP 4, while MTP 4 finished the repeat 0.23 seconds sooner. The repeat reused all but five prompt tokens on the same server. In the separate lean MTP 4 study, time to first token dropped from 14.307 to 0.106 seconds on a repeat. The pinned FP8 CUDA path cannot persist this state with `--learn`. There is no restart latency or SSD endurance result here.
+
+### What did not advance
+
+The initial multi-change MTP and LM head prototypes broke ten and two previously passing Zig host checks respectively. The 22-patch control already failed four of the 21 checks. I split the experiments into smaller opt-in patches. The first repetition policy also intervened too early. On the recorded coding misses, repetition began after the decision it could change. No serving default changed.
+
+## December 13–14, 2026 · Qwen4 reasoning on Spark
+
+**Keep automatic reasoning as the control.** An 8K thinking budget saved 7m 23s on SixCat and recovered one coding answer. It also added a truncation and a loop on Chronos. The server defaults are unchanged.
+
+Two fresh boots used the same 22 patches, lean MTP 4, 12 GiB of prompt cache, FP8 KV, BF16 n-gram data and four streams on one DGX Spark. The automatic arm used the coding preset's 8K/16K/24K tiers and greedy answer override. The fixed arm set an 8,192-token thinking budget and inherited the client's answer temperature. Both kept a 4,096-token thinking reserve.
+
+| Suite | Automatic | Fixed 8K | What changed |
+|---|---:|---:|---|
+| SixCat strict v0.9 | 93/120 | 94/120 | One gain, no lost passes. Three loop labels cleared, two new ones appeared |
+| Tool Eval Hard v3 | 190/208 | 190/208 | All 104 scenario scores matched. TC-92 persists |
+| Local Coding Eval | 33/38 · 3/6 tasks | 32/38 · 4/6 tasks | Ledger gained one assertion, cron lost two. Unseeded |
+| Chronos 0.8 fast | 181/216 | 187/216 | Seven better, one worse, 100 tied. Four to five truncated episodes |
+
+On SixCat, both arms received temperature zero. Fixed 8K generated 220,130 tokens versus 286,857, saving 23.3% of the output work. A difference of one item is weak evidence of better quality.
+
+On Chronos, fixed 8K generated **more** reasoning tokens, 241,550 versus 185,588. The adaptive engine chooses tiers before adding the thinking reserve. For a 6,144-token request, auto can start at 4,608 while the explicit 8K budget can draw on the reserve. Five of the seven improved episodes had used exactly 4,609 reasoning tokens under auto. We identified this pattern after scoring. Answer sampling also changed.
+
+### Why a repetition check needs its own control
+
+SixCat labels a failed response when the same eight-word sequence occurs at least eight times in reasoning and answer combined. Seven correct automatic responses also met that repetition threshold. Stopping on the phrase count alone could interrupt useful work. A stricter offline detector for multiple copied passages marked two failed coding answers, one of them labeled a loop. Saved text cannot show how the model would finish after an early stop.
