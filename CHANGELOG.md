@@ -8,6 +8,19 @@ and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
 ## [Unreleased]
 
+## [1.6.0-rc.1] - 2026-12-13
+
+### Coding preset for DGX Spark
+
+Try `PRESET=coding ./start.sh` on a fresh server. The preset selects the embedded MTP head at depth four, lean prompt processing, automatic reasoning, 512K context per stream, four streams and a 12 GiB prompt cache. Existing defaults and all 22 engine patches are unchanged. Explicit overrides still take precedence.
+
+- **Prefill** improved from 4,275 to 4,403 tok/s at ~63K fresh tokens in a paired test with the same cache and governor. Lean mode skips unnecessary MTP work while populating its KV and indexer caches. Greedy decode showed no reliable change.
+- **Decode** favored MTP 4 in a separate four-way test. One coding session reached 76.94 tok/s with MTP 4, 56.31 with MTP 1, 62.62 with DFlash2 7 and 62.82 with DFlash2 5. DFlash2 7 led cold prefill at 5,095 tok/s. Five failed to beat seven beyond baseline variation.
+- **Quality** held with lean prefill. Tool Eval Hard stayed at 91, strict SixCat at 93/120 and Chronos 0.6 at 87. Local coding passed 36/38 assertions versus 34/38, with four of six tasks solved in both unseeded runs. No sustained quality gain is claimed.
+- **Limitations** include Tool Eval warning TC-92 and an unresolved CUDA failure in a separate long-session stress sequence on the underlying engine. The smaller prompt cache can retain fewer warm prefixes. Use `PRESET=default` to return to the previous defaults.
+
+See the [full experiment log](https://github.com/devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/blob/v1.6.0-rc.1/docs/OPTIMIZATION_LOG.md) for parallel prefill, matched Chronos 0.8 controls, verifier tests, memory budgets and rejected routing changes. The five-token cap and wider routers remain experimental and are excluded from this release.
+
 ## [1.5.0] - 2026-12-10
 
 ### Added & Changed
@@ -189,7 +202,8 @@ and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
   - Prefix cache reuse: **`99.3%–99.5%`** warm hit rate (`0.22–0.23 s` warm prefill), **`0.0%`** bust control.
   - DFlash2 & concurrent batch parity: **`100%` bit-exact**.
 
-[Unreleased]: https://github.com/devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.6.0-rc.1...HEAD
+[1.6.0-rc.1]: https://github.com/devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.5.0...v1.6.0-rc.1
 [1.5.0]: https://github.com/devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.2.0...v1.3.0

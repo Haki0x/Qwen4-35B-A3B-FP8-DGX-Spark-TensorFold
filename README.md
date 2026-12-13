@@ -22,9 +22,27 @@
   <a href="mailto:fortunato.alfonso@proton.me"><img src="https://img.shields.io/badge/Email-fortunato.alfonso%40proton.me-6D4AFF?style=for-the-badge&amp;logo=protonmail&amp;logoColor=white" alt="Email Alfonso Fortunato"></a>
 </p>
 
-<p align="center">
-  <img src="docs/benchmarks-bf16-ngram.png" alt="DGX Spark Benchmarks — Qwen4-35B-A3B-FP8 + BF16 n-gram PLE (v1.3.0)" width="760">
-</p>
+## Coding preset · v1.6.0-rc.1
+
+For interactive coding, use **MTP 4 with lean prefill**. Run `PRESET=coding ./start.sh` on a fresh server. This selects a 512K window, four streams, a 12 GiB prompt cache and the automatic reasoning governor. The existing default keeps its larger 36 GiB cache and uncapped reasoning.
+
+| Workload on one Spark | MTP 4 | MTP 1 | DFlash2 7 | DFlash2 5 |
+|---|---:|---:|---:|---:|
+| Code, one stream (tok/s) | **76.94** | 56.31 | 62.62 | 62.82 |
+| Code, four streams combined (tok/s) | **161.59** | 135.11 | 134.62 | 133.71 |
+| Cold prefill, ~63K (tok/s) | 4,279 | 4,277 | **5,095** | 5,090 |
+
+The table isolates drafter choice with regular prefill. In a separate matched run, the coding preset’s lean MTP prefill increased ~63K throughput from **4,275 to 4,403 tok/s (+3.18%)**. Greedy decode stayed within variation. Strict SixCat stayed at **93/120** with identical answer and reasoning text. For cold documents with short answers, try `DRAFTER=dflash2`. The five-proposal cap was an isolated test and is absent from this release.
+
+The [benchmark log](docs/OPTIMIZATION_LOG.md) includes the full quality results, rejected changes and measurement limits. The Tool Eval tenant-isolation warning remains. A separate long-session stress sequence exposed a CUDA failure on the previous engine. This candidate leaves the engine unchanged. Use `PRESET=default` to return to the prior settings.
+
+### What comes next
+
+The next quality test compares fixed 8K thinking with the automatic governor on the same MTP 4 setup. Three of the four coding misses in SixCat involved reasoning loops. Shortening the budget globally fixed one answer and lost another. The next step is to measure where reasoning stalls and check for false stops on useful backtracking.
+
+For speed, the first profiling targets are CPU waits between draft steps, expert output traffic, the fused Gated DeltaNet kernel and the vocabulary projection. New kernels must preserve outputs and improve served performance against a matched control. These are research targets for a future release.
+
+## Model and engine
 
 Serve **[Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)** (`1207` embedded MTP revision `96ea0a8503ca`) with **unquantized BF16 n-gram PLE** (from [`Qwen/Qwen4-35B-A3B`](https://huggingface.co/Qwen/Qwen4-35B-A3B)) on a single **NVIDIA DGX Spark** (GB10, `sm_121`, 128 GB unified memory) through an OpenAI-compatible API (plus a `/v1/messages` Messages-format endpoint). It runs [TensorFold](https://github.com/ashhart/TensorFold)'s Zig engine (`tensorfold-native`, commit `3d0b1b50`) plus `patches/0001`–`0022` in a 3-layer **787 MB zero-shell Chainguard `glibc-dynamic` runtime (`0` CVEs)** (31.2× smaller than the `24.58 GB` NVIDIA PyTorch builder base), with GPU-masked structured output and tool calling (`libtfgrammar.so`). See [`docs/OPTIMIZATION_LOG.md`](docs/OPTIMIZATION_LOG.md) for the complete `v1.0.0 → v1.5.0` engineering log (every kept win and empirically rejected dead end).
 
@@ -73,6 +91,13 @@ Measured on a single DGX Spark (`121.6 GiB` unified memory, `KV_DTYPE=fp8`, `DRA
   - Runtime image: **`787 MB`** (`7` packages, **`0` CVEs** via `syft v1.57.2` + `grype v0.122.1 --fail-on high`, zero shell, `31.2×` smaller than the `24.58 GB` builder base).
   - Full `v1.0.0 → v1.5.0` tables and rejected experiments live in [`docs/OPTIMIZATION_LOG.md`](docs/OPTIMIZATION_LOG.md).
 
+<details>
+<summary>Historical benchmarks for v1.3.0</summary>
+
+<img src="docs/benchmarks-bf16-ngram.png" alt="DGX Spark Benchmarks — Qwen4-35B-A3B-FP8 + BF16 n-gram PLE (v1.3.0)" width="760">
+
+</details>
+
 ## Requirements
 
 - An **NVIDIA DGX Spark** (or another GB10 system with 128 GB of unified memory, `aarch64`), with nothing else large in memory.
@@ -98,6 +123,7 @@ Override settings with environment variables or a `.env` file next to `start.sh`
 
 ```bash
 ./start.sh restart                           # restart (512K x 4 + 36 GiB cache, 1207 MTP)
+PRESET=coding ./start.sh restart             # 512K x 4, 12 GiB cache, lean MTP prefill, auto reasoning
 PRESET=1m-3x ./start.sh restart              # 1M x 3 + 12 GiB prompt cache (full 1M window, RESERVE=8 safe)
 PRESET=1m-2x ./start.sh restart              # 1M x 2 + 36 GiB prompt cache (full 1M window, 1-2 sessions)
 THINKING_GOVERNOR=auto ./start.sh restart    # Smart 8K elastic governor (effort=auto 8K/16K/24K, soft landing, answer_temp=0.0)
@@ -122,6 +148,7 @@ With `1207` embedded MTP (`~7.71 GiB/lane` at `512K`, `~15.10 GiB/lane` at `1M` 
 | Preset | `CONTEXT` | `PARALLEL` | `PROMPT_CACHE_GIB` | Static lane KV (`fp8`, `1207` MTP) | Best for |
 | --- | ---: | ---: | ---: | ---: | --- |
 | `default` / `512k` | `524288` | `4` | `36` | `30.84 GiB` (`7.71`/lane) | **Recommended default** — multi-session coding agents, `22+` warm GDN checkpoints, `VISION=1` & `RESERVE=8` safe |
+| `coding` | `524288` | `4` | `12` | `30.84 GiB` | Lean MTP prefill and auto reasoning. Less room for warm checkpoints than the default. |
 | `1m-3x` | `1048576` | `3` | `12` | `45.29 GiB` (`15.10`/lane) | Full native `1M` window with `3` concurrent streams (`RESERVE=8` safe with `1207` MTP) |
 | `1m-2x` | `1048576` | `2` | `36` | `30.20 GiB` (`15.10`/lane) | `1–2` concurrent sessions needing the full `1M` window plus a `36 GiB` prompt cache |
 
@@ -134,7 +161,7 @@ By default (`THINKING_GOVERNOR=0`), serving uses **100% uncapped parity** (zero 
 - **`THINKING_GOVERNOR=auto` (Smart `8K` elastic — recommended when opting in):** Sets `REASONING_EFFORT=auto`, `THINKING_RESERVE=4096`, `LOOP_GUARD=1`, `TOOL_THINK_CLOSE=1`, and exports `TF_QWEN4_AUTO_THINK_LANDING=1`, `TF_QWEN4_ANSWER_TEMP=0.0`, `TF_QWEN4_ADAPTIVE_TIERS=8192,16384,24576`. KV-prefix-safe (`99.87%` cache reuse), promotes `8K → 16K → 24K` mid-stream on hard coding while landing softly before `max_tokens` and switching to `temp=0.0` post-`</think>`.
 - **`THINKING_GOVERNOR=1` (Fixed `8192` Pareto):** Sets `THINKING_BUDGET=8192`, `THINKING_RESERVE=4096`, `LOOP_GUARD=1`, `TOOL_THINK_CLOSE=1` with two-stage soft thinking landing (`60%`/`85%`) from patch `0018`.
 
-Both modes compose cleanly with every `PRESET` (`default`, `512k`, `1m-3x`, `1m-2x`), and explicit individual overrides always win — including passing an empty value (`THINKING_BUDGET=""` or `REASONING_EFFORT=""`):
+Both modes work with every preset. The coding preset selects `auto` unless overridden. Explicit settings win, including passing an empty value (`THINKING_BUDGET=""` or `REASONING_EFFORT=""`).
 
 ```bash
 THINKING_GOVERNOR=auto ./start.sh restart
@@ -160,7 +187,8 @@ All defaults live in [`scripts/config.sh`](scripts/config.sh). Override them fro
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `PRESET` | `default` | `default` / `512k` (`512K × 4`, `36 GiB` cache), `1m-3x` (`1M × 3`, `12 GiB` cache), or `1m-2x` (`1M × 2`, `36 GiB` cache); explicit `CONTEXT`/`PARALLEL`/`PROMPT_CACHE_GIB` win |
+| `PRESET` | `default` | `default` / `512k`, `coding`, `1m-3x` or `1m-2x`. See the geometry table. Explicit `CONTEXT`, `PARALLEL` and `PROMPT_CACHE_GIB` win. |
+| `TF_FLASHNEXT_PREFILL_MTP_LEAN` | `1` for coding with MTP, engine default `0` otherwise | Maintain only the MTP KV and indexer caches for prompt-only rows. Set `0` to compare with regular MTP prefill under the same preset. |
 | `MODEL_DIR` | `$HOME/models/hf/Qwen4-35B-A3B-FP8` | FP8 `1207` MTP checkpoint folder (`96ea0a8503ca`) |
 | `BF16_NGRAM` | `1` | `1`: stream unquantized BF16 n-gram PLE shards (default); `0`: bundled FP8 PLE |
 | `BF16_NGRAM_DIR` | `$HOME/models/hf/Qwen4-35B-A3B-FP8-bf16ngram` | assembled BF16 n-gram overlay mounted at `/models/qwen4` when `BF16_NGRAM=1` |

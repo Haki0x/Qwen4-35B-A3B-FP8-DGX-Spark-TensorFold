@@ -8,6 +8,7 @@
 #   ./start.sh                         # 512K x 4 streams, 36 GiB cache, fp8 KV, BF16 ngram PLE, 1207 MTP (DRAFTS=4)
 #   ./start.sh restart                 # stop, then start again; the new arguments are checked before stopping
 #   PRESET=512k ./start.sh restart     # alias for default: 512K x 4 + 36 GiB prompt cache (VISION=1 compatible)
+#   PRESET=coding ./start.sh restart   # 512K x 4, 12 GiB prompt cache, auto reasoning and lean MTP prefill
 #   PRESET=1m-3x ./start.sh restart    # 1M x 3 + 12 GiB prompt cache (full 1M window + 1207 MTP safe with RESERVE=8)
 #   PRESET=1m-2x ./start.sh restart    # 1M x 2 + 36 GiB prompt cache (full 1M window + 36 GiB cache for 1-2 sessions)
 #   THINKING_GOVERNOR=auto ./start.sh restart  # Smart 8K elastic governor (effort=auto 8K/16K/24K, soft landing, answer_temp=0.0)
@@ -21,7 +22,7 @@
 #   DRY_RUN=1 ./start.sh               # print the docker command and exit
 # Extra arguments go to tensorfold-native serve after the defaults, so they win.
 # Settings, from the environment or ./.env (scripts/config.sh):
-#   serving  PRESET (default | 512k | 1m-3x | 1m-2x), CONTEXT, PARALLEL, MAX_TOKENS, THINKING,
+#   serving  PRESET (default | 512k | coding | 1m-3x | 1m-2x), CONTEXT, PARALLEL, MAX_TOKENS, THINKING,
 #            THINKING_GOVERNOR (0 | 1 | auto), REASONING_EFFORT, THINKING_BUDGET, THINKING_RESERVE, LOOP_GUARD,
 #            TOOL_THINK_CLOSE, PROMPT_CACHE_GIB, DRAFTS, DRAFTER (mtp | dflash2), SUFFIX_SPEC, KV_DTYPE, BF16_NGRAM,
 #            VISION, VISION_URLS, VISION_MAX_IMAGES, VISION_IMAGE_TOKENS, TEMPERATURE, TOP_P, TOP_K, SERVED_NAME, HOST, PORT
@@ -44,7 +45,7 @@ case "${1:-}" in
 esac
 for arg in "$@"; do [[ "$arg" == -h || "$arg" == --help ]] && { usage; exit 0; }; done
 
-[[ "$PRESET" =~ ^(default|512k|1m-3x|1m-2x)$ ]] || die "PRESET is default, 512k, 1m-3x or 1m-2x, not $PRESET"
+[[ "$PRESET" =~ ^(default|512k|coding|1m-3x|1m-2x)$ ]] || die "PRESET must be default, 512k, coding, 1m-3x or 1m-2x"
 [[ "$CONTEXT" =~ ^[1-9][0-9]*$ && "$CONTEXT" -le 1048576 ]] || die "CONTEXT is a token count up to 1048576 (the model's window), not $CONTEXT"
 [[ "$PARALLEL" =~ ^([1-9]|1[0-6])$ ]] || die "PARALLEL is 1 to 16, not $PARALLEL"
 [[ "$MAX_TOKENS" =~ ^[1-9][0-9]*$ ]] || die "MAX_TOKENS is a token count, not $MAX_TOKENS"
@@ -107,6 +108,7 @@ if has_flag --no-drafts; then EFF_D2=0; EFF_MTP=0; fi
 EFF_DRAFTS_LABEL=off
 if [[ "$EFF_MTP" == 1 ]]; then
   EFF_DRAFTS_LABEL="MTP (${TF_FLASHNEXT_DRAFTS:-4})"
+  [[ "${TF_FLASHNEXT_PREFILL_MTP_LEAN:-0}" == 1 ]] && EFF_DRAFTS_LABEL+=" + lean prefill"
 elif [[ "$EFF_D2" == 1 ]]; then
   EFF_DRAFTS_LABEL="DFlash2"
 fi

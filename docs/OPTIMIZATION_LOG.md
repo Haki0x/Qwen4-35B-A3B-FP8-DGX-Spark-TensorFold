@@ -226,7 +226,46 @@ TensorFold reported copy drafting available in all 52 launches. The recipe’s o
 
 The two supplementary JSON cases extracted eight order lines. All 80 comparison responses matched the expected data and had identical token hashes for each matched prompt. The JSON cases ran after thermal sampling stopped. Treat them as workload examples. The prompts differed between the two JSON modes, so their difference cannot isolate the effect of schema enforcement.
 
+### Matched quality controls
+
+| Configuration | Tool Hard | Strict SixCat | Coding tests | Tasks solved | Chronos 0.8 | Points | Truncations |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| MTP 4, regular prefill | 91 | 93/120 | 34/38 | 4/6 | 84 | 181/216 | 4 |
+| MTP 1 | 91 | 93/120 | 32/38 | 4/6 | 84 | 182/216 | 4 |
+| DFlash2 7 | 91 | 93/120 | 32/38 | 4/6 | 84 | 181/216 | 4 |
+| DFlash2 5 | 91 | 93/120 | 33/38 | 3/6 | 84 | 181/216 | 4 |
+| Scaled 16 experts | 90 | 80/120 | 33/38 | 4/6 | 83 | 179/216 | 0 |
+
+Chronos 0.8 fast used 108 primary episodes, 110 recorded episodes, rubric 3.4 and configuration fingerprint `c881c7acf099`. All five runs had zero integrity violations. After the version change we pinned the suite and reran Chronos alone for MTP 4 and DFlash2 7. Their other scores come from the original runs. MTP 1 and DFlash2 5 ran all suites in order with Chronos last. The scaled router ran before the pin with matching rubric, episode counts and fingerprint. Lean prefill was evaluated on 0.6 only.
+
+MTP 1 gained one raw Chronos point but lost two coding assertions against the original MTP 4. DFlash2 5 gained one assertion but fully solved one fewer task than seven. Every drafter configuration retained Tool Eval warning TC-92. These results support keeping MTP 4 for coding and seven for optional DFlash2. Neither change provides a demonstrated quality improvement.
+
+### Memory at four streams
+
+[Avi Fenesh’s RTX PRO 6000 comparison](https://x.com/avi_fenesh/status/2131930135477518681) raised a question about the drafter’s memory cost. His block counts compare DFlash with plain inference. Our Spark comparison uses MTP as the alternative. Across all 52 launches, TensorFold reported the following startup budgets with FP8 caches, a 524,288-token window per stream and a separate 12 GiB prompt cache.
+
+| Configuration | Model | Per stream | Four streams alone |
+|---|---:|---:|---:|
+| MTP 1 or 4 | 38.18 GiB | 7.71 GiB | 30.84 GiB |
+| DFlash2 5 or 7 | 38.05 GiB | 6.92 GiB | 27.68 GiB |
+
+At this window DFlash2 budgeted 0.79 GiB less per stream, or about 3.16 GiB less across four. This implementation uses a [2,048-token ring](https://github.com/devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/blob/79bfbdb785c98ea07daae1ea95340e7b4e34c9c7/patches/0004-qwen4-fp8-native-DFlash2-block-diffusion-drafter.patch#L484) for DFlash2 and [sizes the MTP draft state with the window](https://github.com/devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/blob/79bfbdb785c98ea07daae1ea95340e7b4e34c9c7/patches/0004-qwen4-fp8-native-DFlash2-block-diffusion-drafter.patch#L2164). The per-stream budget includes other buffers too. These figures describe planned memory. We did not measure peak usage, available KV blocks against plain inference or throughput beyond four streams.
+
+### Which SixCat answers changed?
+
+MTP 1, MTP 3, lean prefill, both DFlash2 settings and the rebuilt stock control matched the original MTP 4 answer and reasoning text on all 120 items. Each used 286,857 completion tokens. Changing draft depth alone gave no quality gain on these prompts. Truth, knowledge and instruction following accounted for 19 of the 27 baseline misses.
+
+| Change from MTP 4 | Fail → pass | Pass → fail | Correct / 120 |
+|---|---:|---:|---:|
+| 8K/12K reasoning ladder | 1 | 1 | 93 |
+| xhigh template | 5 | 11 | 87 |
+| Plain 16 experts | 8 | 10 | 91 |
+| Scaled 16 experts | 5 | 18 | 80 |
+
 ### Controls and unresolved work
+
+- The opt-in `PRESET=coding` in v1.6.0-rc.1 packages the lean MTP 4 configuration measured above. Its 12 GiB prompt cache can hold fewer warm prefixes than the default 36 GiB. The preset leaves the existing 22 engine patches unchanged.
+- A separate earlier stress test encountered a CUDA illegal address after long needle requests and tool evaluation followed by Chronos on the same process. The failure reproduced on the underlying 22-patch build. Fresh launches in this campaign do not establish a fix. Recheck the long-session sequence before promoting the preset to a default.
 
 - First timing attempt failed before collecting samples because the client used the wrong completion-count field. The corrected runs read the API usage counter and started from fresh servers. No failed leg was counted as a timing.
 - An experimental compaction proxy passed eight tests and six routine cases. A long recall success fit inside the server’s true window and did not exercise compaction. Forced small-window recall was inconsistent, including paired failures with and without compaction. No quality benefit established.

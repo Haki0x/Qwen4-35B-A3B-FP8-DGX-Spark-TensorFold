@@ -136,11 +136,16 @@ PORT="${PORT:-8888}"
 # Optional serving preset (sets defaults for CONTEXT, PARALLEL and PROMPT_CACHE_GIB; explicit env/CLI values still win):
 #   default : 512K x 4 streams, 36 GiB prompt cache (fits RESERVE=8 on every Spark, VISION=1 compatible, 22+ warm GDN checkpoints)
 #   512k    : alias for default (512K x 4 streams, 36 GiB prompt cache)
+#   coding  : 512K x 4, 12 GiB prompt cache, auto reasoning, lean prefill with MTP
 #   1m-3x   : 1M x 3 streams, 12 GiB prompt cache (full 1M window + 1207 MTP safe with RESERVE=8)
 #   1m-2x   : 1M x 2 streams, 36 GiB prompt cache (full 1M window + 36 GiB checkpoint cache for 1-2 sessions)
 PRESET="${PRESET:-default}"
 case "$PRESET" in
   default|512k) _preset_ctx=524288;  _preset_par=4; _preset_cache=36 ;;
+  coding)
+    _preset_ctx=524288; _preset_par=4; _preset_cache=12
+    THINKING_GOVERNOR="${THINKING_GOVERNOR:-auto}"
+    ;;
   1m-3x)        _preset_ctx=1048576; _preset_par=3; _preset_cache=12 ;;
   1m-2x)        _preset_ctx=1048576; _preset_par=2; _preset_cache=36 ;;
   *)            _preset_ctx=524288;  _preset_par=4; _preset_cache=36 ;;
@@ -170,6 +175,9 @@ DFLASH2=0; [[ "$DRAFTS" == 1 && "$DRAFTER" == dflash2 ]] && DFLASH2=1
 if [[ "$MTP" == 1 ]]; then
   export TF_FLASHNEXT_DRAFTS="${TF_FLASHNEXT_DRAFTS:-4}"
   export TF_FLASHNEXT_DRAFTS_GREEDY="${TF_FLASHNEXT_DRAFTS_GREEDY:-4}"
+  if [[ "$PRESET" == coding ]]; then
+    export TF_FLASHNEXT_PREFILL_MTP_LEAN="${TF_FLASHNEXT_PREFILL_MTP_LEAN:-1}"
+  fi
 fi
 # Opt-in hybrid CPU tail n-gram suffix-lookup speculation (patch 0021). Default 0 (optimal for 1207 MTP);
 # set SUFFIX_SPEC=1 when using DRAFTER=dflash2 on code-edit workloads.
@@ -220,7 +228,7 @@ THINKING_RESERVE="${THINKING_RESERVE-$_gov_reserve}"
 LOOP_GUARD="${LOOP_GUARD:-$_gov_loop}"
 TOOL_THINK_CLOSE="${TOOL_THINK_CLOSE:-$_gov_tool_close}"
 unset _gov_effort _gov_budget _gov_reserve _gov_loop _gov_tool_close
-# Default 36 GiB prompt cache cap under PRESET=default/512k and 1m-2x, or 12 GiB under PRESET=1m-3x, plus
+# Default 36 GiB prompt cache cap under PRESET=default/512k and 1m-2x, or 12 GiB under coding and 1m-3x, plus
 # 8 GiB OS reserve keeps weights + lanes + cache comfortably inside a 121.6 GiB Spark. Override via PROMPT_CACHE_GIB.
 PROMPT_CACHE_GIB="${PROMPT_CACHE_GIB:-$_preset_cache}"
 unset _preset_ctx _preset_par _preset_cache

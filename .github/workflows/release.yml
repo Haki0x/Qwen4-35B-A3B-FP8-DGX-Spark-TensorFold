@@ -82,6 +82,7 @@ jobs:
           for f in start.sh stop.sh scripts/*.sh; do
             bash -n "$f"
           done
+          python3 tests/test_presets.py
           shellcheck -x start.sh stop.sh scripts/fetch.sh scripts/prepare.sh scripts/publish-container.sh
           shellcheck -s bash -e SC2034 scripts/banner.sh scripts/config.sh
           python3 -m py_compile tools/*.py
