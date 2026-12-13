@@ -19,7 +19,7 @@ Try `PRESET=coding ./start.sh` on a fresh server. The preset selects the embedde
 - **Quality** held with lean prefill. Tool Eval Hard stayed at 91, strict SixCat at 93/120 and Chronos 0.6 at 87. Local coding passed 36/38 assertions versus 34/38, with four of six tasks solved in both unseeded runs. No sustained quality gain is claimed.
 - **Limitations** include Tool Eval warning TC-92 and an unresolved CUDA failure in a separate long-session stress sequence on the underlying engine. The smaller prompt cache can retain fewer warm prefixes. Use `PRESET=default` to return to the previous defaults.
 
-See the [full experiment log](https://github.com/devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/blob/v1.6.0-rc.1/docs/OPTIMIZATION_LOG.md) for parallel prefill, matched Chronos 0.8 controls, verifier tests, memory budgets and rejected routing changes. The five-token cap and wider routers remain experimental and are excluded from this release.
+See the [full experiment log](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/blob/v1.6.0-rc.1/docs/OPTIMIZATION_LOG.md) for parallel prefill, matched Chronos 0.8 controls, verifier tests, memory budgets and rejected routing changes. The five-token cap and wider routers remain experimental and are excluded from this release.
 
 ## [1.5.0] - 2026-12-10
 
@@ -202,11 +202,11 @@ See the [full experiment log](https://github.com/devopsfortunato/Qwen4-35B-A3B-F
   - Prefix cache reuse: **`99.3%–99.5%`** warm hit rate (`0.22–0.23 s` warm prefill), **`0.0%`** bust control.
   - DFlash2 & concurrent batch parity: **`100%` bit-exact**.
 
-[Unreleased]: https://github.com/devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.6.0-rc.1...HEAD
-[1.6.0-rc.1]: https://github.com/devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.5.0...v1.6.0-rc.1
-[1.5.0]: https://github.com/devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.4.0...v1.5.0
-[1.4.0]: https://github.com/devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.3.0...v1.4.0
-[1.3.0]: https://github.com/devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.2.0...v1.3.0
-[1.2.0]: https://github.com/devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.1.0...v1.2.0
-[1.1.0]: https://github.com/devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.0.0...v1.1.0
-[1.0.0]: https://github.com/devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/releases/tag/v1.0.0
+[Unreleased]: https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.6.0-rc.1...HEAD
+[1.6.0-rc.1]: https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.5.0...v1.6.0-rc.1
+[1.5.0]: https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.4.0...v1.5.0
+[1.4.0]: https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.3.0...v1.4.0
+[1.3.0]: https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.2.0...v1.3.0
+[1.2.0]: https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/releases/tag/v1.0.0
