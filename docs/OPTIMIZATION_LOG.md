@@ -96,3 +96,111 @@ Every dead end below was empirically measured and explicitly rejected or deferre
 1. **Prefill Tensor-Core SASS opportunities (`tc-auditor` audit):** `fn_gdn_fused` (`12.8%` prefill wall, `0` TC ops), `fp8_expert_prompt` gate+up (`11.6%`, currently BF16 `HMMA` vs native FP8 `QMMA`), `qmmf FUSE=1` K-loop spills (`10.2%`), and `fn_attn_fused_kv8_g8` 50% M-lane waste (`10.4%`).
 2. **Engine-native non-repeating hesitation/pivot detector:** Sliding-window discourse-pivot counter (`Wait`/`Actually`/`Let me double check` density over 512 tok) that triggers `think_warn2` early on non-verbatim overthinking spirals even without a hard budget.
 3. **Native zero-cost `logprobs` on `flashnext`:** Unlocks genuine DeepConf confidence gating without structural ranking inversion.
+
+---
+
+## December 12–13, 2026 · Qwen4 on GB10
+
+**Decision.** Keep embedded MTP at depth four for general coding. Lean MTP prefill is the best opt-in candidate from these runs. DFlash2 is worth considering for long, cold inputs with short answers. No serving default changed during this campaign. No completed candidate improved strict SixCat without other regressions.
+
+The main benchmark tests used the v1.5.0 recipe with TensorFold `3d0b1b50` plus patches 0001–0022, the official FP8 target with the 1207 MTP head, BF16 n-gram PLE, FP8 KV, 524,288 tokens per stream, four streams, 12 GiB of prompt cache and suffix speculation off. The routing experiments used a separate build described below. The existing debug server was excluded from measurements. This run uses different prompts and cache settings from the historical release tables.
+
+### Quality and failures
+
+| Setting | Tool Hard / 100 | SixCat strict | Coding tests | Fully solved | Chronos 0.6 / 100 |
+|---|---:|---:|---:|---:|---:|
+| MTP 4, auto | 91 | 77.50% | 34/38 | 4/6 | 87 |
+| MTP 4, lean prefill | 91 | 77.50% | 36/38 | 4/6 | 87 |
+| MTP 3 | 91 | 77.50% | 32/38 | 3/6 | 87 |
+| MTP 4, auto 8K/12K | 91 | 77.50% | 35/38 | 4/6 | 87 |
+| DFlash2, adaptive NVFP4 | 91 | 77.50% | 32/38 | 4/6 | 87 |
+| MTP 4, auto with xhigh template | 87 | 72.50% | 29/38 | 1/6 | 88 |
+| Rebuilt stock 8 experts | 91 | 77.50% | 37/38 | 5/6 | 87 |
+| Plain 16 experts | 90 | 75.83% | 31/38 | 3/6 | stopped |
+| 16 experts with token scaling | 90 | 66.67% | 33/38 | 4/6 | different suite |
+
+- Tool Eval Bench v3 Hard used all 104 scenarios, seed 42 and four workers. The baseline scored 190/208 but failed the simulated tenant isolation check TC-92. The lean, MTP 3, shorter ceiling and DFlash2 runs retained that warning. The xhigh variant added TC-74 and TC-98. Plain 16 raised TC-51, TC-62 and TC-74. No tested configuration cleared the tool safety gate.
+- SixCat v0.9 used 120 items, strict scoring, thinking on, seed 42 and a 262,144-token context. The baseline scored 93/120. Knowledge, math, truth, instruction following, code and tools scored 70%, 95%, 65%, 70%, 80% and 85% respectively.
+- Local Coding Eval Core used six isolated tasks and 38 assertions. Coding had no forced model seed. Stock scores varied between 34/38 and 37/38 across the original and rebuilt baselines. A few additional assertions passing in one run do not establish a quality gain.
+- Chronos 0.6.0 fast used four workers, 77 difficulty-weighted episodes and rubric 3.1. Stock scored 134/154 with one truncation. DFlash2 tied but truncated two episodes. The xhigh run scored 135/154 with two truncations and one integrity violation. Reject xhigh despite the one-point increase.
+- Reducing the adaptive ladder from 8192/16384/24576 to 8192/12288 cut SixCat code reasoning tokens from 146,288 to 98,387. Three loop failures dropped to one. One previously correct answer failed and one failure turned into a pass. Total SixCat wall time fell from 28m57s to 23m34s with no score gain.
+- With DFlash2, all six SixCat category scores and the 286,857 completion tokens matched MTP. The run took 35m52s versus 28m57s.
+
+### Prefill and decode
+
+The [Dunno Engine prompt batching](https://github.com/lotar/dunno-engine/blob/dab1208b3d517b212a08603a6dc5857da0615461/patches/0068-v6j-prompt-rows-dynamic.patch) and [draft cost profiles](https://github.com/lotar/dunno-engine/blob/dab1208b3d517b212a08603a6dc5857da0615461/patches/0061-v6h-dflash2-sm120-cost-profiles.patch) motivated testing existing FlashNext knobs. Its model and kernels differ from this FP8 target. No Dunno kernel was copied.
+
+Medians in tokens/s. Each comparison has its own MTP baseline. Decode uses aggregate completion tokens over client wall time for synchronized requests. Single-prompt prefill uses uncached input divided by the server’s prefill time. Changes are medians of paired round ratios, so they need not equal ratios of the displayed medians.
+
+| Workload | MTP 4 | Lean | Paired change | MTP 4 retest | DFlash2 | Paired change |
+|---|---:|---:|---:|---:|---:|---:|
+| Cold prefill ~4K | 4,049 | 4,156 | unresolved | 4,068 | 4,064 | unresolved |
+| Cold prefill ~63K | 4,275 | 4,403 | +3.18% | 4,272 | 5,078 | +18.84% |
+| Sampled decode | 73.7 | 74.1 | +0.35% | 74.0 | 58.1 | −21.52% |
+| Prose, 1 stream | 56.7 | 56.6 | unresolved | 56.4 | 47.2 | −18.22% |
+| Prose, 2 streams | 87.4 | 87.4 | unresolved | 87.3 | 75.8 | −13.17% |
+| Prose, 4 streams | 134.2 | 134.0 | unresolved | 133.7 | 114.5 | −14.38% |
+| Code, 1 stream | 76.6 | 76.8 | unresolved | 77.0 | 62.7 | −19.29% |
+| Code, 2 streams | 114.8 | 115.1 | unresolved | 114.6 | 95.7 | −18.59% |
+| Code, 4 streams | 162.2 | 160.5 | unresolved | 161.6 | 134.1 | −17.26% |
+
+Three four-leg MTP-only rounds estimated variation. Five six-leg rounds placed MTP 4 at the ends with lean and MTP 3 mirrored inside, alternating their order. Five more four-leg rounds ran MTP, DFlash2, DFlash2, MTP. Each leg used a fresh server, warmup, distinct negative controls and matching prompts. A directional result required all five paired gaps to agree in sign and the median to exceed the largest baseline-only gap. The full token SHA-256 and output digests matched for all 798 original and 380 drafter timing responses. No GPU thermal flag appeared in these runs.
+
+- `TF_FLASHNEXT_PREFILL_MTP_LEAN=1` improved ~63K prefill in all five rounds against 0.22% noise. The single sampled case gained 0.35% against 0.21% noise, with one round inside that envelope. Greedy decode showed no reliable gain. Keep this as a prefill candidate only.
+- Reducing both MTP depth settings from four to three improved four-stream prose by 2.83% but lost 1.86% in sampled decode and failed the coding gate. Reject as a general default.
+- The RadixArk drafter at `cb9d9b218715` contained 81 BF16 tensors. All ten DFlash2 timing launches logged NVFP4 layers and head after load. The 8-row diffusion block proposes up to seven drafts. The verifier cuts the chain at confidence thresholds 0.40/0.45/0.58/0.70 for one through four drafting streams. The MTP depth flags do not set DFlash2’s limit.
+
+| Coding workload | Submitted per round | Accepted per round | Output per round |
+|---|---:|---:|---:|
+| MTP, 1 stream | 3.19 | 2.19 | 3.20 |
+| DFlash2, 1 stream | 2.34 | 1.38 | 2.39 |
+| MTP, 2 streams | 3.21 | 2.19 | 3.20 |
+| DFlash2, 2 streams | 2.07 | 1.28 | 2.29 |
+| MTP, 4 streams | 3.16 | 2.05 | 3.06 |
+| DFlash2, 4 streams | 1.52 | 1.06 | 2.06 |
+
+Counts pool ten launches per arm. Single-stream DFlash2 accepted 1,110 of 1,880 submitted tokens in 802 rounds. MTP accepted 1,312 of 1,916 in 600 rounds. Acceptance rate alone can be misleading. At four streams DFlash2 accepted a larger fraction of a much shorter proposed chain.
+
+### Cold prompts arriving together
+
+The rate is the combined fresh input tokens divided by time until the slowest session received its first token. This includes scheduling and differs from the single-prompt server timer. All streams started together with distinct prompts matched across arms.
+
+| Input each | Streams | MTP tok/s | DFlash2 tok/s | Paired change | MTP last first token | DFlash2 last first token |
+|---|---:|---:|---:|---:|---:|---:|
+| ~4K | 2 | 3,875 | 4,015 | +2.93% | 2.04 s | 1.97 s |
+| ~4K | 4 | 3,719 | 3,847 | +3.25% | 4.25 s | 4.10 s |
+| ~63K | 2 | 4,501 | 4,799 | +7.82% | 27.93 s | 26.20 s |
+| ~63K | 4 | 4,321 | 4,723 | +8.08% | 58.20 s | 53.22 s |
+
+The 32 launches used three baseline-only rounds and five mirrored comparison rounds. All 384 timed responses matched by full token and output hash. Four launches reported one software thermal slowdown sample each. Removing affected comparison rounds 5 and 6 left the same median changes to two decimals. Treat these as indicative because the complete series did not clear the thermal check.
+
+### Context sweep and cache
+
+LLM Context Benchmarks (`af6d8a4`) covered nine lengths from 0.5K to 128K, prose and code, one run per cell, 128 greedy output tokens with thinking off. Each arm used identical cache busters. The 90 rows were checked against server counts and 12-character token hash prefixes. These single observations complement the replicated timings.
+
+| 128K cell | Prefill tok/s | Decode tok/s | First token |
+|---|---:|---:|---:|
+| MTP → lean, prose | 4,484 → 4,654 | 65.2 → 65.4 | 29.05 → 27.99 s |
+| MTP → lean, code | 4,634 → 4,785 | 65.1 → 65.4 | 26.71 → 25.86 s |
+| MTP → DFlash2, prose | 4,492 → 4,962 | 65.4 → 42.8 | 29.00 → 26.25 s |
+| MTP → DFlash2, code | 4,636 → 4,906 | 65.3 → 48.3 | 26.69 → 25.22 s |
+
+A warm ~63K prefix in RAM reduced observed first-token time from 14.67 s to 0.11 s. The pinned CUDA build [refuses the learning flag](https://github.com/ashhart/TensorFold/blob/3d0b1b5043a04b595c9ec5241af0f731054613df/zig/src/native/cuda_refusal.zig#L94). No persisted cache, restart benefit or SSD wear was measured. The wider disk cache has a different retention scope.
+
+### Routing and quality
+
+The [SGLang report](https://github.com/sgl-project/sglang/issues/57122) used NVFP4 on an RTX PRO 6000. We compared stock top-8, ordinary top-16 and top-16 with per-token rescaling on the same isolated FP8 build. The calibrated variant divides the 16 selected exponentials by the sum of the largest eight before BF16 rounding. The shared expert stays unchanged. A CUDA reference check passed 1,027 rows per mode, including ties and extreme logits. It verified unchanged top-eight weights in the calibrated case and unchanged shared gating. Greedy serial, draft-disabled and concurrent outputs matched within each mode. A different router is expected to change target outputs across modes.
+
+| Mode | SixCat | Code | Math | Completion tokens | Wall time |
+|---|---:|---:|---:|---:|---:|
+| Stock 8 | 77.50% | 80% | 95% | 286,857 | 28m54s |
+| Plain 16 | 75.83% | 85% | 85% | 243,450 | 33m31s |
+| Scaled 16 | 66.67% | 45% | 85% | 218,667 | 28m37s |
+
+Reject both top-16 variants. Plain 16 lost on Tool Eval, SixCat and local coding. Its Chronos run was stopped by request after those regressions. No partial score is reported. Per-token scaling reduced completion tokens but lost 13 SixCat items overall and seven of 20 coding items. Chronos changed to 0.8.0 during this phase. The two suite versions are recorded separately.
+
+### Controls and unresolved work
+
+- First timing attempt failed before collecting samples because the client used the wrong completion-count field. The corrected runs read the API usage counter and started from fresh servers. No failed leg was counted as a timing.
+- An experimental compaction proxy passed eight tests and six routine cases. A long recall success fit inside the server’s true window and did not exercise compaction. Forced small-window recall was inconsistent, including paired failures with and without compaction. No quality benefit established.
+- The [FitQ comment](https://x.com/lasse_ai/status/2131837742921232712) and [independent vLLM measurements](https://runtimenotes.com/blog/beyond-tokens-per-second-qwen4-35b-a3b-on-a-gb10/) suggested checking the verifier ceiling, one-token MTP and structured output. FitQ was not measured here. Its reported acceptance cannot be compared directly to the NVFP4 data.
