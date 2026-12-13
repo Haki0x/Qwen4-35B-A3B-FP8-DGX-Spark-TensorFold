@@ -199,6 +199,33 @@ The [SGLang report](https://github.com/sgl-project/sglang/issues/57122) used NVF
 
 Reject both top-16 variants. Plain 16 lost on Tool Eval, SixCat and local coding. Its Chronos run was stopped by request after those regressions. No partial score is reported. Per-token scaling reduced completion tokens but lost 13 SixCat items overall and seven of 20 coding items. Chronos changed to 0.8.0 during this phase. The two suite versions are recorded separately.
 
+In two matched speed runs, scaled 16 reduced mean ~63K prefill from 4,274 to 3,491 tok/s. Single-stream code fell from 73.51 to 59.09 tok/s and four-stream code from 162.54 to 115.89 tok/s. In the 128K code sweep, prefill fell from 4,641 to 3,771 tok/s and decode from 65.66 to 59.57 tok/s. None of the 38 matched responses had identical token sequences across routers. These are descriptive timings for different model outputs. Plain 16 had no scored speed runs.
+
+### Does shortening DFlash2 help?
+
+**Keep seven.** Limiting verification to five proposals left all 11 main measurements inside baseline variation. The change retained the eight-row NVFP4 diffusion block and the adaptive confidence thresholds. It only shortened the chain sent to verification. For single-stream code it removed 42 of 1,880 proposals across 802 rounds, with the same 1,110 accepted tokens. The paired speed change was +0.31% against 0.35% variation. At two and four streams the changes were +0.04% and −0.43%, both within noise.
+
+| Workload, tok/s | DFlash2 7 | DFlash2 5 | MTP 1 | MTP 4 | DFlash2 7 vs MTP 1 | DFlash2 7 vs MTP 4 |
+|---|---:|---:|---:|---:|---:|---:|
+| Cold prefill ~63K | 5,095 | 5,090 | 4,277 | 4,279 | +18.90% | +18.88% |
+| Code, 1 stream | 62.62 | 62.82 | 56.31 | 76.94 | +12.07% | −19.15% |
+| Code, 2 streams | 95.74 | 95.85 | 92.65 | 115.14 | +3.26% | −18.76% |
+| Code, 4 streams | 134.62 | 133.71 | 135.11 | 161.59 | −2.31% | −17.07% |
+| Prose, 1 stream | 47.35 | 47.26 | 50.17 | 56.61 | −5.84% | −18.18% |
+| Prose, 2 streams | 76.06 | 76.06 | 83.51 | 87.40 | −9.13% | −12.97% |
+| Prose, 4 streams | 114.59 | 114.72 | 129.06 | 134.21 | −12.74% | −14.62% |
+| Sampled | 58.13 | 58.11 | 58.56 | 74.04 | −0.73% | −21.48% |
+| JSON by prompt | 68.24 | 67.45 | 54.72 | 79.05 | +24.79% | −15.15% |
+| JSON with schema | 73.59 | 71.72 | 57.04 | 82.30 | +27.67% | −10.59% |
+
+The choice of MTP baseline reverses the single-stream code and JSON results. DFlash2 beat one-token MTP on these workloads. MTP 4 led every decode row. For cold prefill, DFlash2 retained its advantage against both MTP depths.
+
+The isolated build used stock routing for all 52 launches. Three DFlash2-only rounds measured noise. Each of five comparison rounds opened and closed with DFlash2 7, with the other three settings in rotating, mirrored order. The table reports medians of per-round two-launch means and medians of paired percentage changes. All 988 main responses matched on input, output and full token hashes across settings. No thermal flags appeared during those measurements.
+
+TensorFold reported copy drafting available in all 52 launches. The recipe’s optional suffix mode was off. The server totals can include copied continuations, so MTP 1 describes the neural head depth. These counters cannot isolate the neural head’s acceptance rate.
+
+The two supplementary JSON cases extracted eight order lines. All 80 comparison responses matched the expected data and had identical token hashes for each matched prompt. The JSON cases ran after thermal sampling stopped. Treat them as workload examples. The prompts differed between the two JSON modes, so their difference cannot isolate the effect of schema enforcement.
+
 ### Controls and unresolved work
 
 - First timing attempt failed before collecting samples because the client used the wrong completion-count field. The corrected runs read the API usage counter and started from fresh servers. No failed leg was counted as a timing.
