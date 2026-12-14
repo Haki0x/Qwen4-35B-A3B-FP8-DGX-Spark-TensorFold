@@ -430,3 +430,29 @@ The check ran on 22 graded SixCat requests and 48 held-out responses. It added 6
 One uninterrupted process completed the exact-output check, 200K and 450K retrieval probes, Tool Eval Hard and Strict SixCat. The run stopped 286 seconds into Chronos v0.6.0. No out-of-memory event was recorded. The original service restarted and passed its health and model checks. The incomplete run contributes no scores.
 
 The last prompt-cache report showed 12,276 of 12,288 MiB held and 599 evictions. Earlier successful controls had 526–913 evictions. Neither of the two prompt and prefix lengths seen near previous faults occurred in the 649 cache reports before this fault. These observations leave the cause open. A speedup measured on a fresh server cannot establish long-session reliability.
+
+## 2026-12-14 · Current Chronos workload and release status
+
+**The stable 1.6.0 release remains on hold.** I ran the same sequence on the current 108-primary Chronos 0.8 cohort with the two presets. Each session used one server process and the same 22-patch engine. Each started with an exact-output check and two retrieval probes, then ran Tool Eval Hard, Strict SixCat and Chronos.
+
+- The coding preset completed 979 requests, recovered the target at both 200K and 450K and passed the closing exact check. Tool Eval scored 190/208 with the TC-92 safety failure, SixCat 92/120 with four loops, and Chronos 176/216 with two loops and four truncations.
+- The v1.5.0 defaults completed the two retrievals, Tool Eval and SixCat before a CUDA illegal address and lost context 699 seconds into Chronos. The last cache report showed 30,351 of 30,373 MiB held and 632 evictions. No out-of-memory event or server restart was recorded. I excluded the entire interrupted session.
+
+That leaves no paired quality comparison. The fault occurred without lean prefill or adaptive reasoning budgets on the default configuration. The coding configuration had already failed with the older 77-primary cohort. The cause remains open. After each test the original service passed its identity, readiness and model checks. No release tag or default changed.
+
+## 2026-12-14 · Qwen4 GPU activity on Spark
+
+I sampled the same 22-patch coding preset twice with NVIDIA CUPTI. Each session alternated three cold prompts of about 63K tokens with three 1,024-token prose generations. I ran one stream, greedy decoding, four MTP drafts and thinking disabled. The reported averages use complete 10 ms intervals from the second session and exclude half a second at each edge of the measured windows.
+
+| Counter | Prefill | Prose generation |
+|---|---:|---:|
+| Tensor Active | 24.1% | 3.6% |
+| SM Active | 81.2% | 85.9% |
+| Instruction throughput relative to peak | 21.6% | 4.1% |
+| Estimated device-wide L2 payload | 116.4 GB/s | 203.9 GB/s |
+
+A warp waiting on data can keep an SM active. [NVIDIA's activity counters](https://docs.nvidia.com/nsight-systems/UserGuide/index.html#gpu-metrics) cannot give a count of busy CUDA cores or predict how much faster a change will make the model.
+
+I used the [GB10 method from Panigrahy et al.](https://arxiv.org/html/2611.29915v1) to count 32 bytes per read miss or write sector at L2. The first calibration ran on the SMs and missed the copy-engine check, so I excluded its bandwidth figures. In a second run I copied 16 GiB each way using pinned host memory. The copy engine reported 32.000 GiB. Both volume estimates were within 0.7% of the targets.
+
+During prose, 98.3% of the estimated payload came from read misses. Tracking bytes read per accepted token is a useful next test. Repeated writes can inflate this estimate relative to physical traffic on the [Spark's shared LPDDR5X](https://docs.nvidia.com/dgx/dgx-spark/hardware.html). This was a profiling run. I used separate, uninstrumented runs to compare speed.
