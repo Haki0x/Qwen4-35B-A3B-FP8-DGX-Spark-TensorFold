@@ -310,3 +310,21 @@ On Chronos, fixed 8K generated **more** reasoning tokens, 241,550 versus 185,588
 ### Why a repetition check needs its own control
 
 SixCat labels a failed response when the same eight-word sequence occurs at least eight times in reasoning and answer combined. Seven correct automatic responses also met that repetition threshold. Stopping on the phrase count alone could interrupt useful work. A stricter offline detector for multiple copied passages marked two failed coding answers, one of them labeled a loop. Saved text cannot show how the model would finish after an early stop.
+
+## December 14, 2026 ? GB10 kernel checks
+
+Three experiments used the CUDA 13.3 build for sm_121. These are **kernel timings**. Keep the serving defaults unchanged.
+
+| Change | Device evidence | Decision |
+|---|---|---|
+| Gated DeltaNet cooperative and tiled recurrence | 652 comparisons passed, eight planted faults caught. At 8,192 rows, stock took 6.703 ms. The three alternatives took 10.771, 13.088 and 16.275 ms. | Keep the fused kernel. One control won at 64 rows but none won at both 3,072 and 8,192. |
+| Residual writeback after expert and attention computation | 154 comparisons passed, eight planted faults caught. The new path took 11.2% to 53.5% longer than stock over 12 shapes and lost to the disabled build in all 12. | Keep stock. More resident blocks did not shorten this operation. |
+| Grouped maximum for greedy MTP verification | Token IDs, values, validity, padding and counters matched. CUDA memcheck passed. | Eligible for separate serving tests. No throughput claim. |
+
+GDN used 10 warmups and 50 timed repetitions. Writeback used six warmups and 24 timed samples per path. The first GDN attempt stopped on a busy sample immediately after server shutdown. We allowed four seconds for a fresh sample and kept the original idle threshold. The server recovered after the interrupted attempt and after each comparison.
+
+### Quality coverage
+
+The 120-item run uses [SixCat Challenge v2](https://github.com/vcruz305/sixcat-eval/blob/a69d9f8f45c5ef36155a934516295193685a7e6a/docs/challenge-v2.md). Its coding problems are original. The earlier profile drew from HumanEval. Our six software projects already come from [Mia AI Lab?s coding suite](https://github.com/MiaAI-Lab/local-coding-eval/tree/80e940c7824e16d1f8b748e868a9273cc8078d13).
+
+The proposed extension uses [GPQA Diamond](https://github.com/idavidrein/gpqa), AIME 2024 and 2025, and [HumanEval+](https://github.com/evalplus/evalplus). We found no near-verbatim task matches against the available inputs from the four existing suites. This check used reconstructed initial Chronos prompts and partially dynamic tool templates. Similar skills and paraphrases can overlap. Keep the academic tests separate, preserve the original four scores and report every gained and lost task. The [engineering example](https://pbs.twimg.com/media/HZdMsrBXwAAhrdL?format=jpg&name=orig) shows why. Two 18/20 scores hid a gain on one task and a loss on another.
