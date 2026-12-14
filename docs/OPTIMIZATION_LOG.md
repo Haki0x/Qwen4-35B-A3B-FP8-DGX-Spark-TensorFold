@@ -311,7 +311,7 @@ On Chronos, fixed 8K generated **more** reasoning tokens, 241,550 versus 185,588
 
 SixCat labels a failed response when the same eight-word sequence occurs at least eight times in reasoning and answer combined. Seven correct automatic responses also met that repetition threshold. Stopping on the phrase count alone could interrupt useful work. A stricter offline detector for multiple copied passages marked two failed coding answers, one of them labeled a loop. Saved text cannot show how the model would finish after an early stop.
 
-## December 14, 2026 ? GB10 kernel checks
+## GB10 kernel checks on December 14, 2026
 
 Three experiments used the CUDA 13.3 build for sm_121. These are **kernel timings**. Keep the serving defaults unchanged.
 
@@ -325,6 +325,22 @@ GDN used 10 warmups and 50 timed repetitions. Writeback used six warmups and 24 
 
 ### Quality coverage
 
-The 120-item run uses [SixCat Challenge v2](https://github.com/vcruz305/sixcat-eval/blob/a69d9f8f45c5ef36155a934516295193685a7e6a/docs/challenge-v2.md). Its coding problems are original. The earlier profile drew from HumanEval. Our six software projects already come from [Mia AI Lab?s coding suite](https://github.com/MiaAI-Lab/local-coding-eval/tree/80e940c7824e16d1f8b748e868a9273cc8078d13).
+The 120-item run uses [SixCat Challenge v2](https://github.com/vcruz305/sixcat-eval/blob/a69d9f8f45c5ef36155a934516295193685a7e6a/docs/challenge-v2.md). Its coding problems are original. The earlier profile drew from HumanEval. Our six software projects already come from [the Mia AI Lab coding suite](https://github.com/MiaAI-Lab/local-coding-eval/tree/80e940c7824e16d1f8b748e868a9273cc8078d13).
 
 The proposed extension uses [GPQA Diamond](https://github.com/idavidrein/gpqa), AIME 2024 and 2025, and [HumanEval+](https://github.com/evalplus/evalplus). We found no near-verbatim task matches against the available inputs from the four existing suites. This check used reconstructed initial Chronos prompts and partially dynamic tool templates. Similar skills and paraphrases can overlap. Keep the academic tests separate, preserve the original four scores and report every gained and lost task. The [engineering example](https://pbs.twimg.com/media/HZdMsrBXwAAhrdL?format=jpg&name=orig) shows why. Two 18/20 scores hid a gain on one task and a loss on another.
+
+## Closing repeated reasoning on December 14, 2026
+
+We compared observing a replay with ending the reasoning phase when the same event appeared. Both arms kept the automatic thinking tiers, MTP 4 and the same model image. The detector looked for two passages copied at different distances. It changed no setting for a request without a hit.
+
+Two of 120 SixCat requests triggered it. Both coding answers remained wrong after closing. All 118 other answer and reasoning records matched. The score stayed **93/120**, with three failures labeled as loops and zero truncations. Completion volume fell from 286,857 to 280,780 tokens, down 2.12%. That measures generated work. Output length changed, so the 30-second difference between suite runs cannot establish faster inference at equal length.
+
+Tool Eval Hard stayed at 190/208, Chronos fast at 181/216 and a separate diagnostic at 15/16. Local Coding Eval changed from 35 to 37 of 38 assertions. That suite is unseeded and the guard never triggered there. The original service passed its recovery checks.
+
+**Decision.** Keep closure disabled. One repeated phrase had crossed the grading threshold before the model stopped. Another failure crossed it during the answer. A simple repeated-phrase stop would also catch correct work. Seven passing answers crossed that threshold. The next diagnostic asks the model to recheck the original requirements once after a replay event.
+
+### Follow-up kernel checks
+
+The FP8 expert down projection passed six bitwise tests. A different shared-memory layout changed paired elapsed time by -0.79% at 3,072 rows and +0.16% at 8,192. Both were within the variation of the stock control. We kept the existing layout. Uniform routing in a standalone kernel test does not measure service throughput.
+
+A second Gated DeltaNet design kept the stock block size but separated the preprocessing and state updates. CUDA 13.3 for SM 12.1 reported 16 bytes each of spill loads and stores. We stopped before timing, even though the local SM 12.0 build had passed.
