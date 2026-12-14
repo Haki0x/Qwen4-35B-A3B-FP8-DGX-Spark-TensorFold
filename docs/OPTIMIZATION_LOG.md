@@ -481,3 +481,19 @@ I used [Ivan Fioravanti’s LLM Context Benchmarks](https://github.com/ivanfiora
 I discarded an earlier default run with two thermal slowdown flags. The four new runs had identical pauses before long inputs, outside request timing. None showed thermal slowdown. Each of the six rows above had a shorter first-token wait and a shorter full response time in both pair orders. At 1K prose the average wait increased by 14 ms.
 
 These are two starts per preset. The default received 29.7 and 29.3 GiB of prompt cache. Coding received 12 GiB both times. The measurements include this difference. They cannot establish a general decode gain, answer quality or long-session reliability.
+
+## 2026-12-14 · Matched preset timing on 45 fresh starts
+
+**The coding preset saved 0.39 seconds to the first token on a fresh 63K prompt.** The complete 64-token reply arrived 0.38 seconds sooner. Both figures are medians of five paired differences. The settings were already available in rc.1. [The rc.2 benchmark release](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/releases/tag/v1.6.0-rc.2) retains the same engine and adds a shorter way to compare two captures.
+
+| Cold 63K metric | Default | Coding, lean off | Coding | Change from default | Change from lean off | Largest default variation |
+|---|---:|---:|---:|---:|---:|---:|
+| Prefill, tok/s | 4,290 | 4,276 | 4,409 | +2.76% | +3.23% | 0.20% |
+| Time to first token, s | 14.679 | 14.724 | 14.288 | −2.66% | −3.13% | 0.23% |
+| Throughput for a 64-token reply, tok/s | 4.029 | 4.002 | 4.137 | +2.45% | +3.05% | 0.26% |
+
+The three settings used the same 22-patch image and MTP depth four. Requests disabled thinking. The default received 27.1–30.0 GiB of prompt cache. Both coding settings received 12 GiB. Comparing the two coding columns isolates lean prefill. The default comparison includes the change in cache size. The setting columns show medians. The changes use within-round ratios, so dividing the displayed medians gives slightly different numbers.
+
+I discarded an earlier series after another service became active. The fresh series passed all 1,215 requests across 45 starts. Three starts checked the setup, twelve measured baseline variation and thirty supplied five mirrored rounds. Every cold 63K comparison beat the baseline variation in all five rounds against both controls. The coding preset showed no consistent improvement in single-stream code or prose decode or warm 63K response time. The diagnostic with lean disabled was slower on warm 63K and cold 4K responses than the default.
+
+These fresh starts do not resolve the long-session CUDA failures. The original server passed its identity, health and model checks after restoration.
