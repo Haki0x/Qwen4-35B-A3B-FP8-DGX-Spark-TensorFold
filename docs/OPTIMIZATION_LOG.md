@@ -375,3 +375,23 @@ We repeated the quality suites after adding only `--thinking-budget 8192` to the
 Both 8K configurations matched on all 120 SixCat answers and all 108 primary Chronos episode scores. In 14 episodes where automatic used 4,609 reasoning tokens, the 8K flag took the score from 17 to 23. Outside that group two gains offset one previously solved episode dropping two points. Overall the flag added one Chronos truncation and one loop. It can allow **more** thinking on short requests. The coding suite is unseeded.
 
 Two additional offline repetition checks also failed. At the last full 128-token checkpoint before the first ordinary warning, a repeated-span test caught none of the three loop failures. A check for returning to an earlier passage after the experimental reminder would have interrupted the only recovered answer and missed the new failed loop. Neither rule was enabled. We kept the automatic control and verified that the original server was healthy after the run.
+
+## Measuring prefill and speculative work on December 14, 2026
+
+We measured a 62,822-token uncached prompt on the 22-patch Qwen4 FP8 coding stack with lean MTP 4 on GB10. Two instrumented boots ran between two stock boots. Four output checks matched on every boot.
+
+| Prompt measurement | Stock | Traced | Traced | Stock |
+|---|---:|---:|---:|---:|
+| Prefill seconds | 14.4605 | 14.4578 | 14.4798 | 14.4830 |
+| CPU waits after chunk one | | 2.300 s | 2.304 s | |
+| Time between CUDA events around the same waits | | 1.987 s | 1.992 s | |
+
+The eight later intervals occupied 13.74% and 13.75% of prefill on the target stream. CPU waits overlap those intervals. The first chunk has no preceding work to overlap, so it stays separate. The result supports testing earlier embedding reads. Actual client gains still need an uninstrumented comparison.
+
+### Draft acceptance and measured cost
+
+[Han et al.](https://arxiv.org/html/2612.18604v1) examine a useful question for speculative decoding. Does accepting more draft tokens pay for the time spent verifying them? Their [GB10 study](https://arxiv.org/pdf/2612.18604v1#page=35) uses Llama and EAGLE-3. We revisited our existing Qwen4 measurements independently.
+
+Across ten matched single-stream coding requests per setting, MTP 1 accepted 85.4% of proposed tokens and MTP 4 accepted 68.5%. To deliver the same 1,910 post-first tokens, MTP 4 used 600 rounds averaging 40.14 ms each. MTP 1 needed 1,024 rounds averaging 32.56 ms. The pooled decode rates were 79.30 and 57.29 tokens/s respectively. All five mirrored rounds favored MTP 4. Pooled rates use total tokens divided by total time and can differ from earlier medians.
+
+Cutting the DFlash2 verification cap from seven to five removed 42 proposals while leaving 1,110 accepts and 802 rounds unchanged. The pooled rate moved from 63.98 to 64.10 tokens/s. These checks support retaining the current default. No new runtime flags, tree verifier or model changes ship with this entry.
