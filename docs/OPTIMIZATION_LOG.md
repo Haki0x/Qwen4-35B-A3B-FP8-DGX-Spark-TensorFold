@@ -344,3 +344,15 @@ Tool Eval Hard stayed at 190/208, Chronos fast at 181/216 and a separate diagnos
 The FP8 expert down projection passed six bitwise tests. A different shared-memory layout changed paired elapsed time by -0.79% at 3,072 rows and +0.16% at 8,192. Both were within the variation of the stock control. We kept the existing layout. Uniform routing in a standalone kernel test does not measure service throughput.
 
 A second Gated DeltaNet design kept the stock block size but separated the preprocessing and state updates. CUDA 13.3 for SM 12.1 reported 16 bytes each of spill loads and stores. We stopped before timing, even though the local SM 12.0 build had passed.
+
+Reloading four vectors from shared memory removed the spills on SM 12.1. That gave us a clean timing test. The revised kernel matched the three-pass reference in 652 cases and detected eight planted faults. It still took 3.20%, 2.81% and 2.86% longer than the stock fused kernel at 3,072, 8,192 and 16,384 rows. These timings exclude snapshots. At equal positive cut positions the reference and candidate fill both snapshots, while stock fills only the first. We kept the stock kernel.
+
+### A second response to detected reasoning replay
+
+We gave the model one generic reminder to review its proposed answer after a confirmed replay. Both arms used the same experimental engine, automatic effort, MTP 4 and original output limits.
+
+- The observation arm matched the original 120 SixCat responses. The reminder changed only the two responses that triggered it. One coding answer recovered, lifting the score from 93 to 94. No previously correct answer failed.
+- Loop failures stayed at three. The recovered answer lost its label because it passed. Its highest eight-word phrase count rose from nine to twelve. The other affected answer became a new loop failure.
+- Both arms used 258,386 reasoning tokens. The 356-token saving came entirely from shorter final answers. An independent 16-item check stayed at 15 correct with zero interventions.
+
+**Keep the reminder disabled.** One improvement on the same test set is weak evidence. The new loop failure also violated the prespecified acceptance check. A separate offline detector looking for three substantial copies with gaps flagged three correct answers in four alerts, so we ruled that out too. The original server was restored and verified.
