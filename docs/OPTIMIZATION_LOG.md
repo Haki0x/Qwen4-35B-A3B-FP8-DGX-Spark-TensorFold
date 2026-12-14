@@ -356,3 +356,22 @@ We gave the model one generic reminder to review its proposed answer after a con
 - Both arms used 258,386 reasoning tokens. The 356-token saving came entirely from shorter final answers. An independent 16-item check stayed at 15 correct with zero interventions.
 
 **Keep the reminder disabled.** One improvement on the same test set is weak evidence. The new loop failure also violated the prespecified acceptance check. A separate offline detector looking for three substantial copies with gaps flagged three correct answers in four alerts, so we ruled that out too. The original server was restored and verified.
+
+### Isolating the thinking budget
+
+We repeated the quality suites after adding only `--thinking-budget 8192` to the automatic coding preset. This retained automatic effort and the answer temperature override. An explicit positive budget bypasses adaptive promotion on this engine.
+
+| Measure | Automatic | Fixed 8K preset | Automatic plus 8K flag |
+|---|---:|---:|---:|
+| Strict SixCat | 93/120 | 94/120 | 94/120 |
+| SixCat loop failures | 3 | 2 | 2 |
+| SixCat completion tokens | 286,857 | 220,130 | 220,130 |
+| Tool Eval Hard | 190/208 | 190/208 | 190/208 |
+| Local Coding Eval assertions | 33/38 | 32/38 | 34/38 |
+| Local Coding Eval tasks | 3/6 | 4/6 | 3/6 |
+| Chronos 0.8 fast | 181/216 | 187/216 | 187/216 |
+| Chronos reasoning tokens | 185,588 | 241,550 | 241,550 |
+
+Both 8K configurations matched on all 120 SixCat answers and all 108 primary Chronos episode scores. In 14 episodes where automatic used 4,609 reasoning tokens, the 8K flag took the score from 17 to 23. Outside that group two gains offset one previously solved episode dropping two points. Overall the flag added one Chronos truncation and one loop. It can allow **more** thinking on short requests. The coding suite is unseeded.
+
+Two additional offline repetition checks also failed. At the last full 128-token checkpoint before the first ordinary warning, a repeated-span test caught none of the three loop failures. A check for returning to an earlier passage after the experimental reminder would have interrupted the only recovered answer and missed the new failed loop. Neither rule was enabled. We kept the automatic control and verified that the original server was healthy after the run.
