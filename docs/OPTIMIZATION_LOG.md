@@ -411,3 +411,14 @@ Cutting the DFlash2 verification cap from seven to five removed 42 proposals whi
 The two setting columns are separate medians. To reproduce the change, average the two boots per setting inside each round, compare those averages, then take the median of the five changes. Both settings used the same 12 GiB cache and automatic governor with draft-depth logging enabled. Timing requests disabled thinking. This isolates lean prefill. It leaves the overall performance difference between the default and coding profiles open.
 
 Greedy decode showed no consistent improvement. Strict SixCat stayed at 93/120 with all 120 final answers unchanged. The tool safety warning and the earlier long-session CUDA failure remain open. Keep the preset optional and avoid drawing a quality conclusion from the unseeded coding scores.
+
+## 2026-12-14 · A constraint reminder did not earn a place in the preset
+
+An experimental patch asked the model to check its constraints while reasoning. We compared the same candidate image with that behavior off and on, using the coding preset, the same prompts and exact generation controls. The released recipe stays unchanged.
+
+| Check | Off | Selective | Gained | Lost |
+|---|---:|---:|---:|---:|
+| Strict SixCat | 93/120 | 93/120 | 0 | 0 |
+| Held-out instruction following | 114/126 | 112/126 | 0 | 2 |
+
+The check ran on 22 graded SixCat requests and 48 held-out responses. It added 6,422 and 10,628 generated tokens respectively. Both SixCat arms had three loops. The held-out set used 42 tasks with three fixed seeds. Two complex tasks lost one pass each, one on format and one on content. The task-level change was −1.59 percentage points with a 95% bootstrap interval from −3.97 to 0.00. This small sample establishes no benefit. The two arms passed exact controls and the original service passed its restore checks.
