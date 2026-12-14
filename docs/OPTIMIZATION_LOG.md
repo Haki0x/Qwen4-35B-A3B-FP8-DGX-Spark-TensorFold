@@ -422,3 +422,11 @@ An experimental patch asked the model to check its constraints while reasoning. 
 | Held-out instruction following | 114/126 | 112/126 | 0 | 2 |
 
 The check ran on 22 graded SixCat requests and 48 held-out responses. It added 6,422 and 10,628 generated tokens respectively. Both SixCat arms had three loops. The held-out set used 42 tasks with three fixed seeds. Two complex tasks lost one pass each, one on format and one on content. The task-level change was −1.59 percentage points with a 95% bootstrap interval from −3.97 to 0.00. This small sample establishes no benefit. The two arms passed exact controls and the original service passed its restore checks.
+
+## 2026-12-14 · Long-session CUDA failure reproduced
+
+**Hold the stable 1.6.0 release.** On one DGX Spark, the 22-patch engine with the [1.6.0-rc.1](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/releases/tag/v1.6.0-rc.1) coding settings reported a CUDA illegal address and lost its context. Keep 1.5.0 as the current stable tag. The earlier stock engine also showed this failure, so the older tag offers no guarantee against it.
+
+One uninterrupted process completed the exact-output check, 200K and 450K retrieval probes, Tool Eval Hard and Strict SixCat. The run stopped 286 seconds into Chronos v0.6.0. No out-of-memory event was recorded. The original service restarted and passed its health and model checks. The incomplete run contributes no scores.
+
+The last prompt-cache report showed 12,276 of 12,288 MiB held and 599 evictions. Earlier successful controls had 526–913 evictions. Neither of the two prompt and prefix lengths seen near previous faults occurred in the 649 cache reports before this fault. These observations leave the cause open. A speedup measured on a fresh server cannot establish long-session reliability.
