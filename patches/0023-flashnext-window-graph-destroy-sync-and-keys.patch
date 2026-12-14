@@ -1,0 +1,729 @@
+diff --git a/zig/src/families/flashnext/cuda_mtp_graphs_test.zig b/zig/src/families/flashnext/cuda_mtp_graphs_test.zig
+index bb84ef5ff..532fce632 100644
+--- a/zig/src/families/flashnext/cuda_mtp_graphs_test.zig
++++ b/zig/src/families/flashnext/cuda_mtp_graphs_test.zig
+@@ -13,6 +13,7 @@ const linear_n = @import("cuda_prompt_wt.zig").linear_n;
+ const Fake = struct {
+     var capturing = false;
+     var launches: usize = 0;
++    var syncs: usize = 0;
+     fn begin(_: abi.Stream, _: abi.CaptureMode) callconv(.c) abi.Result {
+         capturing = true;
+         return 0;
+@@ -47,11 +48,16 @@ const Fake = struct {
+         launches += 1;
+         return 0;
+     }
++    fn streamSync(_: abi.Stream) callconv(.c) abi.Result {
++        syncs += 1;
++        return 0;
++    }
+ 
+     fn driver(d: *cuda.Driver) void {
+         d.api.cuStreamBeginCapture_v2 = begin;
+         d.api.cuStreamEndCapture = end;
+         d.api.cuStreamIsCapturing = status;
++        d.api.cuStreamSynchronize = streamSync;
+         d.api.cuGraphInstantiateWithFlags = instantiate;
+         d.api.cuGraphExecUpdate_v2 = update;
+         d.api.cuGraphDestroy = graphDestroy;
+@@ -90,6 +96,11 @@ const Draft = struct {
+     cap: usize = 262144,
+     media: ?*const anyopaque = null,
+     kc: Buf = .{ .ptr = 0x1000_0000 },
++    vc: Buf = .{ .ptr = 0x1010_0000 },
++    ikc: Buf = .{ .ptr = 0x1020_0000 },
++    pooled: Buf = .{ .ptr = 0x1030_0000 },
++    pg: @import("cuda_glue.zig").Pg = .{},
++    kv: @import("cuda_kv.zig").Kv = .bf16,
+     out: Buf = .{ .ptr = 0x2000_0000 },
+     dlogits: Buf = .{ .ptr = 0x2100_0000 },
+     saved: Buf = .{ .ptr = 0x2200_0000 },
+@@ -275,6 +286,9 @@ test "rank graphs: a head piece's key holds every host value its kernels take" {
+         headKey(.{ .gen = 2 }, 3, true, true, 0x3000_0000, s, 0x6000_0000), // another draft at the same addresses
+         headKey(.{ .cap = 131072 }, 3, true, true, 0x3000_0000, s, 0x6000_0000),
+         headKey(.{ .kc = .{ .ptr = 0x1000_0100 } }, 3, true, true, 0x3000_0000, s, 0x6000_0000),
++        headKey(.{ .vc = .{ .ptr = 0x1010_0100 } }, 3, true, true, 0x3000_0000, s, 0x6000_0000),
++        headKey(.{ .ikc = .{ .ptr = 0x1020_0100 } }, 3, true, true, 0x3000_0000, s, 0x6000_0000),
++        headKey(.{ .pooled = .{ .ptr = 0x1030_0100 } }, 3, true, true, 0x3000_0000, s, 0x6000_0000),
+         headKey(.{ .out = .{ .ptr = 0x2000_0100 } }, 3, true, true, 0x3000_0000, s, 0x6000_0000),
+         headKey(.{ .dlogits = .{ .ptr = 0x2100_0100 } }, 3, true, true, 0x3000_0000, s, 0x6000_0000),
+         headKey(d, 3, true, true, 0x3000_0100, s, 0x6000_0000), // the piece's main-model rows
+@@ -289,6 +303,8 @@ test "rank graphs: a head piece's key holds every host value its kernels take" {
+     try expectMoved(short, headKey(.{ .len = 1600 }, 3, true, true, 0x3000_0000, s, 0x6000_0000));
+     const slots = [_]wg.HeadKey{
+         short, // no score grid: other kernels
++        headKey(.{ .kv = .fp8 }, 3, true, true, 0x3000_0000, s, 0x6000_0000), // another cache format: other kernels
++        headKey(.{ .pg = .{ .pt = 0x7100_0000, .ps = 4, .ptok = 256 } }, 3, true, true, 0x3000_0000, s, 0x6000_0000), // paged: other kernels
+         headKey(d, 4, true, true, 0x3000_0000, s, 0x6000_0000),
+         headKey(d, 3, false, true, 0x3000_0000, s, 0x6000_0000),
+         headKey(d, 3, true, false, 0x3000_0000, s, 0x6000_0000),
+@@ -310,15 +326,29 @@ test "rank graphs: a head group's key holds every lane's host values" {
+     const rows = [_]u64{ 0x3000_0000, 0x3100_0000 };
+     const base = manyKey(&.{ &a, &b }, &nexts, &rows, true, s, 0x6000_0000);
+     try t.expectEqual(base, manyKey(&.{ &a, &b }, &nexts, &rows, true, s, 0x6000_0000));
+-    const lane: [6]Draft = .{ .{ .gen = 3 }, .{ .cap = 131072 }, .{ .kc = .{ .ptr = 0x1000_0100 } }, .{ .out = .{ .ptr = 0x2000_0100 } }, .{ .dlogits = .{ .ptr = 0x2100_0100 } }, .{ .len = 9000 + 256 } };
++    const lane: [9]Draft = .{
++        .{ .gen = 3 },
++        .{ .cap = 131072 },
++        .{ .kc = .{ .ptr = 0x1000_0100 } },
++        .{ .vc = .{ .ptr = 0x1010_0100 } },
++        .{ .ikc = .{ .ptr = 0x1020_0100 } },
++        .{ .pooled = .{ .ptr = 0x1030_0100 } },
++        .{ .out = .{ .ptr = 0x2000_0100 } },
++        .{ .dlogits = .{ .ptr = 0x2100_0100 } },
++        .{ .len = 9000 + 256 },
++    };
+     for (&lane) |*x| try expectMoved(base, manyKey(&.{ x, &b }, &nexts, &rows, true, s, 0x6000_0000));
+     try expectMoved(base, manyKey(&.{ &a, &b }, &nexts, &.{ 0x3000_0000, 0x3100_0100 }, true, s, 0x6000_0000));
+     try expectMoved(base, manyKey(&.{ &a, &b }, &nexts, &rows, true, s, 0x6000_0100));
+     var other_s = s;
+     other_s.h += 0x100;
+     try expectMoved(base, manyKey(&.{ &a, &b }, &nexts, &rows, true, other_s, 0x6000_0000));
++    const fp8 = Draft{ .gen = 2, .kc = .{ .ptr = 0x1100_0000 }, .kv = .fp8, .out = .{ .ptr = 0x2300_0000 }, .dlogits = .{ .ptr = 0x2400_0000 } };
++    const paged = Draft{ .gen = 2, .kc = .{ .ptr = 0x1100_0000 }, .pg = .{ .pt = 0x7100_0000, .ps = 4, .ptok = 256 }, .out = .{ .ptr = 0x2300_0000 }, .dlogits = .{ .ptr = 0x2400_0000 } };
+     const slots = [_]wg.HeadManyKey{
+         manyKey(&.{ &a, &b }, &.{ &.{5}, &.{ 6, 7 } }, &rows, true, s, 0x6000_0000), // the rows split another way
++        manyKey(&.{ &a, &fp8 }, &nexts, &rows, true, s, 0x6000_0000), // another lane's cache format: other kernels
++        manyKey(&.{ &a, &paged }, &nexts, &rows, true, s, 0x6000_0000), // paged: other kernels
+         manyKey(&.{ &a, &b }, &nexts, &rows, false, s, 0x6000_0000),
+         manyKey(&.{&a}, nexts[0..1], rows[0..1], true, s, 0x6000_0000),
+     };
+diff --git a/zig/src/families/flashnext/cuda_mtp_pieces.zig b/zig/src/families/flashnext/cuda_mtp_pieces.zig
+index b819bbc32..85f2bbeb7 100644
+--- a/zig/src/families/flashnext/cuda_mtp_pieces.zig
++++ b/zig/src/families/flashnext/cuda_mtp_pieces.zig
+@@ -31,6 +31,7 @@ pub fn Piece(comptime O: type, comptime P: type) type {
+             const t = r.o.tri;
+             const hh = if (@typeInfo(@TypeOf(r.o.h)) == .optional) r.o.h.? else r.o.h;
+             const m = r.m;
++            pp.rows = m;
+             pp.pending = null;
+             // the embedding branch: the token's row (stream 0 of the four copies), normed, fc_embedding
+             if (ee.table.dense) {
+diff --git a/zig/src/families/flashnext/cuda_mtp_prefill_test.zig b/zig/src/families/flashnext/cuda_mtp_prefill_test.zig
+index f5ea895c0..c0a16f908 100644
+--- a/zig/src/families/flashnext/cuda_mtp_prefill_test.zig
++++ b/zig/src/families/flashnext/cuda_mtp_prefill_test.zig
+@@ -5,6 +5,8 @@ const flash = @import("cuda_launch.zig");
+ const B = flash.prompt.batch;
+ const mtp = @import("cuda_mtp.zig");
+ const pieces = @import("cuda_mtp_pieces.zig");
++const wg = @import("cuda_window_graph.zig");
++const parts = @import("cuda_batch_state.zig");
+ 
+ fn fill(ptr: u64, n: usize, value: u8) void {
+     const bytes: [*]u8 = @ptrFromInt(ptr);
+@@ -149,22 +151,7 @@ fn retainCache() void {
+     for (&retained, 0..) |*v, i| v.* = @truncate(i * 37 + 11);
+ }
+ 
+-const PieceScratch = struct {
+-    ids: u64 = 0,
+-    ple_keys: u64 = 0,
+-    mixed: u64 = 0,
+-    xsm: u64 = 0,
+-    dummy: u64 = 0,
+-    part: u64 = 0,
+-    branch: u64 = 0,
+-    norm: u64 = 0,
+-    gq: u64 = 0,
+-    ple_gated: u64 = 0,
+-    h: u64 = 0,
+-    pss: u64 = 0,
+-    inj: u64 = 0,
+-    native_part: u64 = 0,
+-};
++const PieceScratch = parts.Scratch;
+ 
+ const PieceKernels = struct { native_lane: cuda.qmmf.Lane };
+ 
+@@ -177,6 +164,8 @@ const PiecePass = struct {
+     pending: ?usize = null,
+     rows: usize = 0,
+     out_slices: usize = 0,
++    seen_rows: [8]usize = @splat(0),
++    seen_attn: usize = 0,
+ 
+     pub fn lane(self: *@This(), _: anytype, _: anytype, _: anytype, out: u64, _: anytype, _: anytype, sk: usize) !usize {
+         if (out == self.dlogits) fill(out, 32, 0x88);
+@@ -185,7 +174,9 @@ const PiecePass = struct {
+     pub fn sumSlices(_: *@This(), _: anytype, _: anytype, _: anytype, _: anytype, _: anytype) !void {}
+     pub fn writeback(_: *@This(), _: anytype, _: anytype) !void {}
+     pub fn readout(_: *@This(), _: anytype, _: anytype, _: anytype) !void {}
+-    pub fn attnBlock(_: *@This(), _: anytype, _: anytype) !void {
++    pub fn attnBlock(self: *@This(), _: anytype, _: anytype) !void {
++        if (self.seen_attn < self.seen_rows.len) self.seen_rows[self.seen_attn] = self.rows;
++        self.seen_attn += 1;
+         retainCache();
+         proposal_attentions += 1;
+     }
+@@ -209,6 +200,8 @@ const PieceTri = struct {
+ const PieceEngine = struct {
+     table: struct { dense: bool = false, w: struct { ptr: u64 = 0 } = .{}, s: struct { ptr: u64 = 0 } = .{}, b: struct { ptr: u64 = 0 } = .{} },
+     stream: *const cuda.Stream,
++    gpa: std.mem.Allocator = std.testing.allocator,
++    graphs: wg.Graphs = .{},
+ };
+ 
+ const PieceOwner = struct {
+@@ -224,7 +217,7 @@ test "Flash Next MTP lean prefill: d.out and dlogits poison survives with identi
+     var head: mtp.Head = undefined;
+     head.draft.native = null;
+     const owner: PieceOwner = .{ .e = &engine, .tri = .{}, .h = &head };
+-    var scratch: PieceScratch = .{};
++    var scratch: PieceScratch = .{ .cap = 64 };
+     var kernels: PieceKernels = undefined;
+     var out: [32]u8 = @splat(0xa5);
+     var dlogits: [32]u8 = @splat(0xa5);
+@@ -257,3 +250,122 @@ test "Flash Next MTP lean prefill: d.out and dlogits poison survives with identi
+     try std.testing.expectEqualSlices(u8, &poison, &out);
+     try std.testing.expectEqualSlices(u8, &poison, &dlogits);
+ }
++
++/// A driver whose graph upload fails once, so Cache.fail retries the same mutable pass eagerly.
++const UploadFailFake = struct {
++    var capturing = false;
++    var upload_fails = false;
++    var captures: usize = 0;
++    var syncs: usize = 0;
++
++    fn begin(_: cuda.abi.Stream, _: cuda.abi.CaptureMode) callconv(.c) cuda.abi.Result {
++        capturing = true;
++        return 0;
++    }
++    fn end(_: cuda.abi.Stream, out: *cuda.abi.Graph) callconv(.c) cuda.abi.Result {
++        capturing = false;
++        captures += 1;
++        out.* = @ptrFromInt(1);
++        return 0;
++    }
++    fn status(_: cuda.abi.Stream, s: *cuda.abi.CaptureStatus) callconv(.c) cuda.abi.Result {
++        s.* = if (capturing) .active else .none;
++        return 0;
++    }
++    fn instantiate(e: *cuda.abi.GraphExec, _: cuda.abi.Graph, _: u64) callconv(.c) cuda.abi.Result {
++        e.* = @ptrFromInt(2);
++        return 0;
++    }
++    fn update(_: cuda.abi.GraphExec, _: cuda.abi.Graph, info: *cuda.abi.ExecUpdateResultInfo) callconv(.c) cuda.abi.Result {
++        info.result = .success;
++        return 0;
++    }
++    fn graphDestroy(_: cuda.abi.Graph) callconv(.c) cuda.abi.Result {
++        return 0;
++    }
++    fn execDestroy(_: cuda.abi.GraphExec) callconv(.c) cuda.abi.Result {
++        return 0;
++    }
++    fn upload(_: cuda.abi.GraphExec, _: cuda.abi.Stream) callconv(.c) cuda.abi.Result {
++        return if (upload_fails) cuda.abi.error_not_ready else 0;
++    }
++    fn launch(_: cuda.abi.GraphExec, _: cuda.abi.Stream) callconv(.c) cuda.abi.Result {
++        return 0;
++    }
++    fn streamSync(_: cuda.abi.Stream) callconv(.c) cuda.abi.Result {
++        syncs += 1;
++        return 0;
++    }
++    fn ctxSync() callconv(.c) cuda.abi.Result {
++        return 0;
++    }
++    fn errName(_: cuda.abi.Result, out_s: *?[*:0]const u8) callconv(.c) cuda.abi.Result {
++        out_s.* = "CUDA_ERROR_NOT_READY";
++        return 0;
++    }
++    fn errText(_: cuda.abi.Result, out_s: *?[*:0]const u8) callconv(.c) cuda.abi.Result {
++        out_s.* = "injected upload failure";
++        return 0;
++    }
++    fn install(d: *cuda.Driver) void {
++        d.api.cuStreamBeginCapture_v2 = begin;
++        d.api.cuStreamEndCapture = end;
++        d.api.cuStreamIsCapturing = status;
++        d.api.cuStreamSynchronize = streamSync;
++        d.api.cuCtxSynchronize = ctxSync;
++        d.api.cuGraphInstantiateWithFlags = instantiate;
++        d.api.cuGraphExecUpdate_v2 = update;
++        d.api.cuGraphDestroy = graphDestroy;
++        d.api.cuGraphUpload = upload;
++        d.api.cuGraphLaunch = launch;
++        d.api.cuGraphExecDestroy = execDestroy;
++        d.api.cuGetErrorName = errName;
++        d.api.cuGetErrorString = errText;
++    }
++};
++
++test "rank graphs: failed MTP piece upload retries eagerly with its original row count" {
++    var driver: cuda.Driver = undefined;
++    UploadFailFake.install(&driver);
++    UploadFailFake.captures = 0;
++    UploadFailFake.syncs = 0;
++    const previous = cuda.copy_source.current();
++    cuda.copy_source.setCurrent(@ptrFromInt(0x3254));
++    defer cuda.copy_source.setCurrent(previous);
++    const stream: cuda.Stream = .{ .d = &driver, .handle = @ptrFromInt(1) };
++    var engine: PieceEngine = .{ .table = .{}, .stream = &stream };
++    defer engine.graphs.clear(std.testing.allocator);
++    var head: mtp.Head = undefined;
++    head.draft.native = null;
++    const owner: PieceOwner = .{ .e = &engine, .tri = .{}, .h = &head };
++    var scratch: PieceScratch = .{ .cap = 64 };
++    var kernels: PieceKernels = undefined;
++    var out: [32]u8 = undefined;
++    var dlogits: [32]u8 = undefined;
++    var draft: mtp.Draft = undefined;
++    draft.gen = 1;
++    draft.len = 9000;
++    draft.cap = 262144;
++    draft.media = null;
++    draft.kc = .{ .d = &driver, .ptr = 0x1000_0000, .len = 0, .borrowed = true };
++    draft.vc = .{ .d = &driver, .ptr = 0x1010_0000, .len = 0, .borrowed = true };
++    draft.ikc = .{ .d = &driver, .ptr = 0x1020_0000, .len = 0, .borrowed = true };
++    draft.pooled = .{ .d = &driver, .ptr = 0x1030_0000, .len = 0, .borrowed = true };
++    draft.pg = .{};
++    draft.kv = .bf16;
++    draft.out = cacheBuffer(&driver, &out);
++    draft.dlogits = cacheBuffer(&driver, &dlogits);
++    var pass: PiecePass = .{ .s = &scratch, .k = &kernels, .stream = stream, .out = @intFromPtr(&out), .dlogits = @intFromPtr(&dlogits), .rows = 3 };
++    const one: pieces.Piece(PieceOwner, PiecePass) = .{ .o = owner, .p = &pass, .d = &draft, .input = 0, .m = 3, .last = true, .score = true };
++    UploadFailFake.upload_fails = false;
++    try pieces.runPiece(one, 0x6000_0000); // first run eager: trims pp.rows to 1 for the last-row MoE
++    try std.testing.expectEqual(@as(usize, 1), pass.rows);
++    UploadFailFake.upload_fails = true;
++    try pieces.runPiece(one, 0x6000_0000); // capture succeeds, upload fails, Cache.fail retries eagerly
++    try std.testing.expect(engine.graphs.head.off);
++    try std.testing.expectEqual(@as(usize, 1), UploadFailFake.captures);
++    try std.testing.expectEqual(@as(usize, 3), pass.seen_attn);
++    try std.testing.expectEqualSlices(usize, &[_]usize{ 3, 3, 3 }, pass.seen_rows[0..3]);
++    try std.testing.expectEqual(@as(usize, 1), pass.rows);
++    try std.testing.expect(UploadFailFake.syncs >= 1);
++}
+diff --git a/zig/src/families/flashnext/cuda_prompt_windows.zig b/zig/src/families/flashnext/cuda_prompt_windows.zig
+index f0aec5f6b..6f4bbb110 100644
+--- a/zig/src/families/flashnext/cuda_prompt_windows.zig
++++ b/zig/src/families/flashnext/cuda_prompt_windows.zig
+@@ -12,6 +12,7 @@ const Seq = prompt.Seq;
+ /// A drafted window on one GPU as a graph (one chunk, scores left on the device, no media or adds); true once run.
+ pub fn forwardGraph(e: *Engine, comptime Tri: type, p: *batch.Pass(Tri), seq: *Seq, ids: []const u32, hooks: batch.Hooks) !bool {
+     if (!window_graph.enabled() or hooks.logits != .all or hooks.host_logits or hooks.moe_add != null) return false;
++    if (hooks.marks[0].base != 0 or hooks.marks[1].base != 0) return false;
+     if (ids.len > @import("cuda_mtp.zig").max_rows or ids.len > p.s.cap or e.collective != null or seq.media != null or p.m.pocket != null) return false;
+     const key = window_graph.Key.init(seq, seq.fed, ids.len, p.s, p.seq.scores, @intFromPtr(p.m.layers.ptr), hooks);
+     try window_graph.stagePrefix(p, ids, seq.fed);
+diff --git a/zig/src/families/flashnext/cuda_window_graph.zig b/zig/src/families/flashnext/cuda_window_graph.zig
+index ffc235c65..b5d2561df 100644
+--- a/zig/src/families/flashnext/cuda_window_graph.zig
++++ b/zig/src/families/flashnext/cuda_window_graph.zig
+@@ -31,14 +31,17 @@ pub fn retainSettleGraphs() bool {
+ pub const Geometry = struct {
+     chunks: u32,
+     score_grid: u32,
++    /// The QSA selection launch switches from one CTA a row to a cluster at this width/length boundary.
++    select_cluster: bool,
+ 
+-    pub fn at(ends: usize, cap: usize) Geometry {
++    pub fn at(ends: usize, cap: usize, rows: usize) Geometry {
+         const ratio = wt.index_ratio;
+         const nb = parts.scoreStride(cap);
+         const scored = ends / ratio > wt.index_top;
+         return .{
+             .chunks = @intCast((@min(ends, wt.dense_keys) + 511) / 512),
+             .score_grid = if (scored) @intCast((@min(nb, (ends + ratio - 1) / ratio) + 63) / 64) else 0,
++            .select_cluster = @import("cuda_qsa_select.zig").clusterWidth(rows, ends) != null,
+         };
+     }
+ };
+@@ -60,8 +63,10 @@ const Hash = struct {
+         }
+     }
+ 
+-    /// The length's host values: the score grid on or off launches other kernels, its size and the chunks do not.
++    /// The length's host values: the score grid on or off and the QSA cluster selection launch other kernels;
++    /// their sizes and the chunks move in place.
+     fn geometry(h: *Hash, g: Geometry) void {
++        h.fixed(@intFromBool(g.select_cluster));
+         h.values(&[_]u64{ g.chunks, g.score_grid });
+     }
+ 
+@@ -116,7 +121,9 @@ pub const Key = struct {
+ 
+     pub fn init(seq: anytype, pos0: usize, rows: usize, s: *const parts.Scratch, scores: u64, model: u64, hooks: parts.Hooks) Key {
+         var h: Hash = .{};
+-        h.geometry(.at(pos0 + rows, seq.cap));
++        h.geometry(.at(pos0 + rows, seq.cap, rows));
++        h.fixed(@backingInt(seq.kv));
++        h.fixed(@intFromBool(hooks.prompt));
+         h.values(&[_]u64{ seq.gen, seq.cap, pieces(seq), s.h, s.cap, scores, model, hooks.logits_out, hooks.streams });
+         if (retainSettleGraphs()) {
+             var parity: u64 = 0;
+@@ -153,8 +160,13 @@ pub const HeadKey = struct {
+ 
+     pub fn init(d: anytype, rows: usize, last: bool, scores: bool, input: u64, s: *const parts.Scratch, score_rows: u64) HeadKey {
+         var h: Hash = .{};
+-        h.geometry(.at(d.len + rows, d.cap));
+-        h.values(&[_]u64{ d.gen, d.cap, d.kc.ptr, input, d.out.ptr, d.dlogits.ptr, s.h, s.cap, score_rows });
++        h.geometry(.at(d.len + rows, d.cap, rows));
++        h.fixed(@backingInt(d.kv));
++        h.values(&[_]u64{
++            d.gen,   d.cap,             d.kc.ptr,                      d.vc.ptr, d.ikc.ptr, d.pooled.ptr,
++            d.pg.pt, @bitCast(d.pg.ps), @as(u32, @bitCast(d.pg.ptok)), input,    d.out.ptr, d.dlogits.ptr,
++            s.h,     s.cap,             score_rows,
++        });
+         return .{ .rows = @intCast(rows), .last = last, .scores = scores, .shape = h.shape.final(), .moving = h.moving.final() };
+     }
+ };
+@@ -178,9 +190,9 @@ pub const SharedKey = struct {
+         var parity: u64 = 0;
+         const track_parity = retainSettleGraphs() and lanes.len <= 4;
+         for (lanes, 0..) |l, idx| {
+-            h.fixed(@intFromEnum(l.seq.kv));
++            h.fixed(@backingInt(l.seq.kv));
+             h.fixed(l.rows);
+-            h.geometry(.at(l.pos + l.rows, l.seq.cap));
++            h.geometry(.at(l.pos + l.rows, l.seq.cap, l.rows));
+             h.values(&[_]u64{ l.seq.gen, pieces(l.seq), l.seq.cap, l.streams, l.logits });
+             if (track_parity) {
+                 if (l.keep) |keep| if (l.seq.state.len != 0) {
+@@ -216,8 +228,13 @@ pub const HeadManyKey = struct {
+         var h: Hash = .{};
+         for (ds, nexts, inputs) |d, nx, input| {
+             h.fixed(nx.len);
+-            h.geometry(.at(d.len + nx.len, d.cap));
+-            h.values(&[_]u64{ d.gen, d.kc.ptr, d.cap, input, d.out.ptr, d.dlogits.ptr });
++            h.geometry(.at(d.len + nx.len, d.cap, nx.len));
++            h.fixed(@backingInt(d.kv));
++            h.values(&[_]u64{
++                d.gen,     d.kc.ptr,          d.vc.ptr,                      d.ikc.ptr, d.pooled.ptr,
++                d.pg.pt,   @bitCast(d.pg.ps), @as(u32, @bitCast(d.pg.ptok)), d.cap,     input,
++                d.out.ptr, d.dlogits.ptr,
++            });
+         }
+         h.values(&[_]u64{ s.h, s.cap, score_rows });
+         return .{ .lanes = @intCast(ds.len), .rows = @intCast(total), .scores = scores, .shape = h.shape.final(), .moving = h.moving.final() };
+@@ -240,6 +257,11 @@ pub const RollbackKey = struct {
+     }
+ };
+ 
++/// Drains the stream, then the context if the stream failed; exits rather than freeing objects still in use.
++fn drain(stream: cuda.Stream) void {
++    cuda.completion.drain(stream.d, stream, "window graph teardown did not drain; nothing the GPU may still use is freed");
++}
++
+ /// A key without what moves between runs of one held graph (`moving`): the graph's slot.
+ pub fn slotOf(key: anytype) @TypeOf(key) {
+     var slot = key;
+@@ -264,6 +286,7 @@ pub fn Cache(comptime K: type) type {
+         /// A capture failed: every later pass runs eagerly (logged once).
+         off: bool = false,
+ 
++        /// Destroys held executables; callers must synchronize the stream first if launches are in flight.
+         pub fn clear(c: *Self, gpa: std.mem.Allocator) void {
+             var it = c.map.valueIterator();
+             while (it.next()) |h| h.exec.deinit();
+@@ -290,6 +313,7 @@ pub fn Cache(comptime K: type) type {
+                 return h.exec.launchOn(stream);
+             }
+             if (c.map.count() >= max_graphs) {
++                drain(stream);
+                 c.clear(gpa);
+             } else if (c.seen.count() >= 4 * max_graphs) {
+                 c.seen.clearRetainingCapacity();
+@@ -300,6 +324,7 @@ pub fn Cache(comptime K: type) type {
+             }
+             var exec = capture(stream, pass) catch |err| return c.fail(err, pass);
+             c.map.put(gpa, slot, .{ .key = key, .exec = exec }) catch |err| {
++                drain(stream);
+                 exec.deinit();
+                 return err;
+             };
+@@ -356,7 +381,10 @@ fn capture(stream: cuda.Stream, pass: anytype) !cuda.graph.Exec {
+     var graph = try record(stream, pass);
+     defer graph.deinit();
+     var exec = try graph.instantiate();
+-    errdefer exec.deinit();
++    errdefer {
++        drain(stream);
++        exec.deinit();
++    }
+     try exec.upload(stream);
+     return exec;
+ }
+@@ -367,8 +395,12 @@ fn refresh(stream: cuda.Stream, pass: anytype, exec: *cuda.graph.Exec) !void {
+     defer graph.deinit();
+     if (try exec.update(graph) == .success) return;
+     var fresh = try graph.instantiate();
+-    errdefer fresh.deinit();
++    errdefer {
++        drain(stream);
++        fresh.deinit();
++    }
+     try fresh.upload(stream);
++    drain(stream);
+     exec.deinit();
+     exec.* = fresh;
+ }
+diff --git a/zig/src/families/flashnext/cuda_window_graph_test.zig b/zig/src/families/flashnext/cuda_window_graph_test.zig
+index 5d5d8bc96..a250dcf41 100644
+--- a/zig/src/families/flashnext/cuda_window_graph_test.zig
++++ b/zig/src/families/flashnext/cuda_window_graph_test.zig
+@@ -7,6 +7,7 @@ const wg = @import("cuda_window_graph.zig");
+ const parts = @import("cuda_batch_state.zig");
+ 
+ const Fake = struct {
++    const Event = enum { sync, ctx_sync, destroy };
+     var capturing = false;
+     var records: usize = 0;
+     var instantiates: usize = 0;
+@@ -15,12 +16,19 @@ const Fake = struct {
+     var eager: usize = 0;
+     var destroyed: usize = 0;
+     var fail_launch = false;
++    var fail_upload = false;
++    var sync_fails = false;
+     var verdict: abi.ExecUpdateResult = .success;
+     var current: [2]u64 = .{ 0, 0 };
+-    var graphs: [16][2]u64 = @splat(.{ 0, 0 });
+-    var execs: [16][2]u64 = @splat(.{ 0, 0 });
++    var graphs: [2][2]u64 = @splat(.{ 0, 0 });
++    var execs: [300][2]u64 = @splat(.{ 0, 0 });
+     var out: [16][2]u64 = undefined;
+     var emitted: usize = 0;
++    var syncs: usize = 0;
++    var ctx_syncs: usize = 0;
++    var last_sync_stream: abi.Stream = null;
++    var events: [600]Event = undefined;
++    var event_len: usize = 0;
+ 
+     fn reset() void {
+         capturing = false;
+@@ -31,17 +39,38 @@ const Fake = struct {
+         eager = 0;
+         destroyed = 0;
+         fail_launch = false;
++        fail_upload = false;
++        sync_fails = false;
+         verdict = .success;
+         current = .{ 0, 0 };
+         graphs = @splat(.{ 0, 0 });
+         execs = @splat(.{ 0, 0 });
+         emitted = 0;
++        syncs = 0;
++        ctx_syncs = 0;
++        last_sync_stream = null;
++        event_len = 0;
++    }
++
++    fn resetEvents() void {
++        syncs = 0;
++        ctx_syncs = 0;
++        last_sync_stream = null;
++        event_len = 0;
++    }
++
++    fn recordEvent(ev: Event) void {
++        std.debug.assert(event_len < events.len);
++        events[event_len] = ev;
++        event_len += 1;
+     }
+ 
+     fn install(d: *cuda.Driver) void {
+         d.api.cuStreamBeginCapture_v2 = begin;
+         d.api.cuStreamEndCapture = end;
+         d.api.cuStreamIsCapturing = status;
++        d.api.cuStreamSynchronize = streamSync;
++        d.api.cuCtxSynchronize = ctxSync;
+         d.api.cuGraphInstantiateWithFlags = instantiate;
+         d.api.cuGraphExecUpdate_v2 = update;
+         d.api.cuGraphDestroy = graphDestroy;
+@@ -53,8 +82,7 @@ const Fake = struct {
+     }
+ 
+     fn emit(payload: [2]u64) void {
+-        std.debug.assert(emitted < out.len);
+-        out[emitted] = payload;
++        if (emitted < out.len) out[emitted] = payload;
+         emitted += 1;
+     }
+ 
+@@ -85,11 +113,22 @@ const Fake = struct {
+         info.result = verdict;
+         return if (verdict == .success) 0 else 910; // CUDA_ERROR_GRAPH_EXEC_UPDATE_FAILURE
+     }
++    fn streamSync(s: abi.Stream) callconv(.c) abi.Result {
++        syncs += 1;
++        last_sync_stream = s;
++        recordEvent(.sync);
++        return if (sync_fails) abi.error_not_ready else 0;
++    }
++    fn ctxSync() callconv(.c) abi.Result {
++        ctx_syncs += 1;
++        recordEvent(.ctx_sync);
++        return 0;
++    }
+     fn graphDestroy(_: abi.Graph) callconv(.c) abi.Result {
+         return 0;
+     }
+     fn upload(_: abi.GraphExec, _: abi.Stream) callconv(.c) abi.Result {
+-        return 0;
++        return if (fail_upload) abi.error_not_ready else 0;
+     }
+     fn launch(exec: abi.GraphExec, _: abi.Stream) callconv(.c) abi.Result {
+         if (fail_launch) return abi.error_not_ready;
+@@ -99,6 +138,7 @@ const Fake = struct {
+     }
+     fn execDestroy(_: abi.GraphExec) callconv(.c) abi.Result {
+         destroyed += 1;
++        recordEvent(.destroy);
+         return 0;
+     }
+     fn errName(_: abi.Result, out_s: *?[*:0]const u8) callconv(.c) abi.Result {
+@@ -175,6 +215,7 @@ const Seq = struct {
+     pooled: [attn_n]Buf = @splat(.{ .ptr = 0 }),
+     tail: Buf = .{ .ptr = 0 },
+     pg: Pg = .{},
++    kv: @import("cuda_kv.zig").Kv = .bf16,
+ 
+     /// A sequence whose buffers start at `base`, each the next 64 KiB.
+     fn at(gen: u64, base: u64) Seq {
+@@ -215,12 +256,19 @@ test "window graph keys: a length, a request or a lane moves in place; the score
+         try t.expectEqual(wg.slotOf(base), wg.slotOf(k));
+     }
+     try t.expectEqual(base, windowKey(lane0, 9000, 3, hooks));
++    var fp8 = lane0;
++    fp8.kv = .fp8;
+     const other = [_]wg.Key{
+         windowKey(lane0, 100, 3, hooks), // no score grid yet: other kernels
+         windowKey(lane0, 9000, 4, hooks),
+         windowKey(lane0, 9000, 3, .{ .logits = .all, .logits_out = 0x6000, .streams = 0x8000, .host_logits = false }),
++        windowKey(lane0, 9000, 3, .{ .logits = .all, .logits_out = 0x6000, .host_logits = false, .prompt = true }),
++        windowKey(fp8, 9000, 3, hooks),
+     };
+-    for (other) |k| try t.expect(!std.meta.eql(wg.slotOf(base), wg.slotOf(k)));
++    for (other) |k| {
++        try t.expect(!std.meta.eql(k, base));
++        try t.expect(!std.meta.eql(wg.slotOf(base), wg.slotOf(k)));
++    }
+     var kept: parts.Keep = .{};
+     kept.layers[0].proj = 0x9000;
+     const with_keep = windowKey(lane0, 9000, 3, .{ .logits = .all, .logits_out = 0x6000, .keep = &kept, .host_logits = false });
+@@ -256,6 +304,16 @@ test "window graph keys: any layer's state, conv window or cache at a new addres
+     try t.expect(!std.meta.eql(windowKey(q, 9000, 3, hooks0), windowKey(paged, 9000, 3, hooks0)));
+ }
+ 
++test "window graph keys: the QSA cluster boundary changes the shape slot" {
++    const q: Seq = .at(3, 0x1000_0000);
++    const below = windowKey(q, 131071 - 5, 5, hooks0);
++    const at = windowKey(q, 131072 - 5, 5, hooks0);
++    try t.expect(!std.meta.eql(wg.slotOf(below), wg.slotOf(at)));
++    try t.expect(!wg.Geometry.at(131071, 262144, 5).select_cluster);
++    try t.expect(wg.Geometry.at(131072, 262144, 5).select_cluster);
++    try t.expect(!wg.Geometry.at(131072, 262144, 6).select_cluster);
++}
++
+ test "window graph keys: equal tables give equal keys; a kept window's swapped states another, swapped back the first" {
+     const a: Seq = .at(7, 0x1000_0000);
+     var b: Seq = .at(7, 0x1000_0000);
+@@ -445,3 +503,102 @@ test "shared window keys: changing only a later lane's kv dtype changes the key"
+     const changed = sharedKey(&lanes);
+     try t.expect(!std.meta.eql(base, changed));
+ }
++
++test "window graph cache: replay and in-place update never synchronize; topology refresh drains before destroy" {
++    Fake.reset();
++    var d: cuda.Driver = undefined;
++    Fake.install(&d);
++    const previous = cuda.copy_source.current();
++    cuda.copy_source.setCurrent(@ptrFromInt(0x3254));
++    defer cuda.copy_source.setCurrent(previous);
++    const stream: cuda.Stream = .{ .d = &d, .handle = @ptrFromInt(1) };
++    var c: wg.Cache(wg.Key) = .{};
++    defer c.clear(t.allocator);
++    const k = key(1, 3, 7);
++    try c.run(t.allocator, stream, k, Pass{});
++    try c.run(t.allocator, stream, k, Pass{});
++    try c.run(t.allocator, stream, k, Pass{});
++    try c.run(t.allocator, stream, key(2, 3, 7), Pass{});
++    try t.expectEqual(@as(usize, 0), Fake.syncs);
++    try t.expectEqual(@as(usize, 0), Fake.destroyed);
++    Fake.verdict = .topology_changed;
++    Fake.resetEvents();
++    try c.run(t.allocator, stream, key(3, 3, 7), Pass{});
++    try t.expectEqual(@as(abi.Stream, stream.handle), Fake.last_sync_stream);
++    try t.expectEqualSlices(Fake.Event, &.{ .sync, .destroy }, Fake.events[0..Fake.event_len]);
++    try t.expectEqual(@as(usize, 1), Fake.destroyed);
++    // A failed stream drain falls back to draining the context before replacing and destroying.
++    Fake.verdict = .topology_changed;
++    Fake.sync_fails = true;
++    Fake.resetEvents();
++    try c.run(t.allocator, stream, key(4, 3, 7), Pass{});
++    Fake.verdict = .success;
++    Fake.sync_fails = false;
++    try t.expectEqualSlices(Fake.Event, &.{ .sync, .ctx_sync, .destroy }, Fake.events[0..Fake.event_len]);
++    try t.expectEqual(@as(usize, 1), Fake.ctx_syncs);
++    try t.expectEqual(@as(usize, 2), Fake.destroyed);
++}
++
++test "window graph cache: eviction clear drains the stream before destroying held executables" {
++    Fake.reset();
++    var d: cuda.Driver = undefined;
++    Fake.install(&d);
++    const previous = cuda.copy_source.current();
++    cuda.copy_source.setCurrent(@ptrFromInt(0x3254));
++    defer cuda.copy_source.setCurrent(previous);
++    const stream: cuda.Stream = .{ .d = &d, .handle = @ptrFromInt(1) };
++    var c: wg.Cache(wg.Key) = .{};
++    defer c.clear(t.allocator);
++    for (0..256) |i| {
++        const k = key(1, @intCast(i + 1), 7);
++        try c.run(t.allocator, stream, k, Pass{});
++        try c.run(t.allocator, stream, k, Pass{});
++    }
++    try t.expectEqual(@as(usize, 256), c.map.count());
++    try t.expectEqual(@as(usize, 0), Fake.syncs);
++    Fake.resetEvents();
++    try c.run(t.allocator, stream, key(1, 257, 7), Pass{});
++    try t.expectEqual(@as(u32, 0), c.map.count());
++    try t.expectEqual(@as(usize, 1), Fake.syncs);
++    try t.expectEqual(@as(abi.Stream, stream.handle), Fake.last_sync_stream);
++    try t.expectEqual(@as(usize, 257), Fake.event_len);
++    try t.expectEqual(Fake.Event.sync, Fake.events[0]);
++    for (Fake.events[1..257]) |ev| try t.expectEqual(Fake.Event.destroy, ev);
++    try t.expectEqual(@as(usize, 256), Fake.destroyed);
++}
++
++test "window graph cache: upload failures drain before destroying captured or replacement executables" {
++    Fake.reset();
++    var d: cuda.Driver = undefined;
++    Fake.install(&d);
++    const previous = cuda.copy_source.current();
++    cuda.copy_source.setCurrent(@ptrFromInt(0x3254));
++    defer cuda.copy_source.setCurrent(previous);
++    const stream: cuda.Stream = .{ .d = &d, .handle = @ptrFromInt(1) };
++    var c: wg.Cache(wg.Key) = .{};
++    defer c.clear(t.allocator);
++    const k = key(1, 5, 7);
++    try c.run(t.allocator, stream, k, Pass{});
++    Fake.fail_upload = true;
++    Fake.resetEvents();
++    try c.run(t.allocator, stream, k, Pass{}); // second run captures, upload fails, falls back eagerly
++    try t.expect(c.off);
++    try t.expectEqualSlices(Fake.Event, &.{ .sync, .destroy }, Fake.events[0..Fake.event_len]);
++    try t.expectEqual(@as(usize, 1), Fake.destroyed);
++    c.clear(t.allocator);
++    c = .{};
++    Fake.fail_upload = false;
++    Fake.resetEvents();
++    const k1 = key(2, 5, 7);
++    try c.run(t.allocator, stream, k1, Pass{});
++    try c.run(t.allocator, stream, k1, Pass{});
++    try t.expectEqual(@as(usize, 1), c.map.count());
++    Fake.verdict = .topology_changed;
++    Fake.fail_upload = true;
++    Fake.resetEvents();
++    try c.run(t.allocator, stream, key(3, 5, 7), Pass{}); // fresh replacement upload fails, old entry stays owned
++    try t.expect(c.off);
++    try t.expectEqualSlices(Fake.Event, &.{ .sync, .destroy }, Fake.events[0..Fake.event_len]);
++    try t.expectEqual(@as(usize, 1), c.map.count());
++    try t.expectEqual(@as(usize, 2), Fake.destroyed);
++}

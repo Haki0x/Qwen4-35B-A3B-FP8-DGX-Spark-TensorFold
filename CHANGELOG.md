@@ -8,6 +8,10 @@ and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`patches/0023-flashnext-window-graph-destroy-sync-and-keys.patch`:** Candidate fix for `CUDA_ERROR_ILLEGAL_ADDRESS` / Xid 31 faults tied to `cuda_window_graph` (issue `#2`). The cache now drains the active CUDA stream, falls back to draining the context and exits if neither proves completion before `cuGraphExecDestroy` on eviction, topology replacement and failed uploads, matching the upstream keyed-graph lifecycle contract. Graph keys include the draft KV format and draft cache/page pointers, the sequence KV format, `hooks.prompt` and the QSA cluster-selection boundary; snapshot-marked passes stay eager instead of being captured. MTP piece runs restore `pp.rows` so eager retries after a failed upload keep the original row count. Host tests cover drain/context fallback ordering, failed drains/uploads, key moves/slots and the retry path. One uninterrupted 1 h 54 min coding-preset session on the final image (`sha256:a21182ff…`, `patches=3323f51f9188`) completed Tool Eval **91/100**, SixCat strict **77.5%**, Chronos **84/100**, Local Coding **31/34**, exact pre/post **PASS**, with zero CUDA/illegal-address/OOM/fatal log lines; no broader soak is claimed. `EXPECTED_PATCHES=23`.
+
 ## [1.6.0-rc.2] - 2026-12-14
 
 ### Compare Qwen4 presets on one DGX Spark
