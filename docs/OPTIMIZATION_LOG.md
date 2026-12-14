@@ -395,3 +395,19 @@ The eight later intervals occupied 13.74% and 13.75% of prefill on the target st
 Across ten matched single-stream coding requests per setting, MTP 1 accepted 85.4% of proposed tokens and MTP 4 accepted 68.5%. To deliver the same 1,910 post-first tokens, MTP 4 used 600 rounds averaging 40.14 ms each. MTP 1 needed 1,024 rounds averaging 32.56 ms. The pooled decode rates were 79.30 and 57.29 tokens/s respectively. All five mirrored rounds favored MTP 4. Pooled rates use total tokens divided by total time and can differ from earlier medians.
 
 Cutting the DFlash2 verification cap from seven to five removed 42 proposals while leaving 1,110 accepts and 802 rounds unchanged. The pooled rate moved from 63.98 to 64.10 tokens/s. These checks support retaining the current default. No new runtime flags, tree verifier or model changes ship with this entry.
+
+## What the coding preset changes · December 14, 2026
+
+[Version 1.5.0](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/releases/tag/v1.5.0) and [1.6.0-rc.1](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/releases/tag/v1.6.0-rc.1) contain the same 22 engine patches. In 12 clean dry runs, the existing launch configurations produced equivalent Docker arguments and environment settings across tags. The candidate's `PRESET=coding` matched the explicit MTP 4, lean prefill, auto governor and 12 GiB cache settings available on 1.5.0. Both default to a 36 GiB prompt cache with the governor off.
+
+**For a fresh ~63K prompt, lean prefill saved about 0.46 seconds to the first token.** That is the median within-pair saving over five mirrored rounds. Each round beat the largest difference from three identical-control rounds. All 798 timing responses in this MTP study passed the original output checks.
+
+| Measure | Regular MTP 4 | Lean MTP 4 | Median paired change | Largest control difference |
+|---|---:|---:|---:|---:|
+| Prefill, tokens/s | 4,275 | 4,403 | +3.18% | 0.22% |
+| First token, seconds | 14.732 | 14.307 | −3.11% | 0.18% |
+| Complete 64-token reply, seconds | 15.929 | 15.540 | −2.87% | 0.18% |
+
+The two setting columns are separate medians. To reproduce the change, average the two boots per setting inside each round, compare those averages, then take the median of the five changes. Both settings used the same 12 GiB cache and automatic governor with draft-depth logging enabled. Timing requests disabled thinking. This isolates lean prefill. It leaves the overall performance difference between the default and coding profiles open.
+
+Greedy decode showed no consistent improvement. Strict SixCat stayed at 93/120 with all 120 final answers unchanged. The tool safety warning and the earlier long-session CUDA failure remain open. Keep the preset optional and avoid drawing a quality conclusion from the unseeded coding scores.
