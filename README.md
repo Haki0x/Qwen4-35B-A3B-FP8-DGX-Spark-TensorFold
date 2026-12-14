@@ -22,7 +22,36 @@
   <a href="mailto:fortunato.alfonso@proton.me"><img src="https://img.shields.io/badge/Email-fortunato.alfonso%40proton.me-6D4AFF?style=for-the-badge&amp;logo=protonmail&amp;logoColor=white" alt="Email Alfonso Fortunato"></a>
 </p>
 
-## Coding preset · v1.6.0-rc.1
+## Compare presets on your Spark · v1.6.0-rc.2
+
+**Benchmark prerelease.** The engine, model, 22 patches and serving defaults are unchanged. I’m holding stable 1.6.0 after both the coding preset and the v1.5.0 defaults lost their CUDA context in long sessions. Switching back to the default is not a verified fix. See the [session results](docs/OPTIMIZATION_LOG.md#2026-12-14--current-chronos-workload-and-release-status).
+
+[Download the interactive context report](https://raw.githubusercontent.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/v1.6.0-rc.2/docs/context-benchmark.html) and open it locally, or open [the copy in this checkout](docs/context-benchmark.html). It works offline. Switch between prose and code to see first-token latency, prefill, decode and total time from 0.5K to 256K.
+
+At the 256K target, the first token arrived **2.37 s earlier on prose** and **2.26 s earlier on code** with the coding preset. Decode moved in opposite directions. Those figures come from [80 requests across four fresh starts](docs/OPTIMIZATION_LOG.md#2026-12-14--llm-context-benchmarks-from-05k-to-256k) using Ivan Fioravanti’s LLM Context Benchmarks. They measure the two presets, including their different prompt caches.
+
+### Run a short comparison
+
+Use Python 3.10+ with an idle TensorFold server. The [comparison tool](tools/compare_presets.py) sends synthetic prose to the running server. It never starts, stops or reconfigures it. Use a fresh cache for each capture and choose the same seed and sizes on both sides.
+
+```bash
+# With PRESET=default already running
+python3 tools/compare_presets.py capture default.json --sizes 4 64
+
+# After starting PRESET=coding separately
+python3 tools/compare_presets.py capture coding.json --sizes 4 64
+
+# No server needed for this step
+python3 tools/compare_presets.py compare default.json coding.json
+```
+
+By default the client connects to the local server on port 8888. Set `API_URL` to choose another server. Sizes are approximate. Add `256` to both size lists only if the window has room. For another pair, choose new filenames and pass the same new `--seed` to both captures.
+
+Each capture requests 64 tokens per size with greedy decoding and thinking disabled. This fixes the amount of work for the benchmark only. The files store counts, settings, timings and SHA-256 digests. They omit prompt text, replies and token IDs. Comparison checks the inputs and outputs before showing the change from the first file to the second. Lower wall time and time to first token (TTFT) are better. Higher prefill and decode rates are better.
+
+This quick check uses different prompts from the published context sweep. Repeat in reverse order and compare two identical settings to estimate noise before claiming a gain.
+
+## Coding preset
 
 For interactive coding, use **MTP 4 with lean prefill**. Run `PRESET=coding ./start.sh` on a fresh server. This selects a 512K window, four streams, a 12 GiB prompt cache and the automatic reasoning governor. The existing default keeps its larger 36 GiB cache and uncapped reasoning.
 
@@ -34,13 +63,7 @@ For interactive coding, use **MTP 4 with lean prefill**. Run `PRESET=coding ./st
 
 The table isolates drafter choice with regular prefill. In a separate matched run, the coding preset’s lean MTP prefill increased ~63K throughput from **4,275 to 4,403 tok/s (+3.18%)**. Greedy decode stayed within variation. Strict SixCat stayed at **93/120** with identical answer and reasoning text. For cold documents with short answers, try `DRAFTER=dflash2`. The five-proposal cap was an isolated test and is absent from this release.
 
-The [benchmark log](docs/OPTIMIZATION_LOG.md) includes the full quality results, rejected changes and measurement limits. The Tool Eval tenant-isolation warning remains. A separate long-session stress sequence exposed a CUDA failure on the previous engine. This candidate leaves the engine unchanged. Use `PRESET=default` to return to the prior settings.
-
-### What comes next
-
-The next quality test compares fixed 8K thinking with the automatic governor on the same MTP 4 setup. Three of the four coding misses in SixCat involved reasoning loops. Shortening the budget globally fixed one answer and lost another. The next step is to measure where reasoning stalls and check for false stops on useful backtracking.
-
-For speed, the first profiling targets are CPU waits between draft steps, expert output traffic, the fused Gated DeltaNet kernel and the vocabulary projection. New kernels must preserve outputs and improve served performance against a matched control. These are research targets for a future release.
+The [benchmark log](docs/OPTIMIZATION_LOG.md) covers the quality results, rejected changes and measurement limits. The Tool Eval tenant-isolation warning remains open. The experimental loop interventions and GPU kernels are excluded from this release.
 
 ## Model and engine
 

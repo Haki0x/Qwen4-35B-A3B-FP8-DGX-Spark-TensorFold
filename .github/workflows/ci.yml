@@ -87,11 +87,12 @@ jobs:
           shellcheck -x start.sh stop.sh scripts/fetch.sh scripts/prepare.sh scripts/publish-container.sh
           shellcheck -s bash -e SC2034 scripts/banner.sh scripts/config.sh
 
-      - name: Compile Python tools
+      - name: Compile Python tools and test preset comparisons
         shell: bash
         run: |
           set -euo pipefail
           python3 -m py_compile tools/*.py
+          python3 -B tests/test_compare_presets.py
 
       - name: Verify deterministic CycloneDX 1.6 AI-BOM
         shell: bash

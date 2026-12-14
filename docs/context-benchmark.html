@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Qwen4 on DGX Spark · Context lengths</title>
+<style>
+:root{color-scheme:light dark;--ink:var(--foreground,light-dark(#132638,#e6edf4));--soft:var(--muted-foreground,light-dark(#556478,#acbdcb));--a:var(--chart-1,light-dark(#6553ab,#beafff));--b:var(--chart-2,light-dark(#006d60,#54d9ba));--line:var(--border,light-dark(#ccd9df,#3c4e5b));--area:var(--secondary,light-dark(#ebf1f5,#223340));--warn:var(--warning,light-dark(#88430b,#ffc185))}
+*{box-sizing:border-box}
+body{margin:auto;max-width:920px;font:14px/1.44 var(--font-sans,system-ui,sans-serif);color:var(--ink);font-variant-numeric:tabular-nums}
+main{padding:4px 0}
+header,nav,section,.keys,aside{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+header,nav,aside{justify-content:space-between}
+header,aside,p,small{font-size:12px;color:var(--soft)}
+h1{font-size:clamp(20px,4vw,25px);line-height:1.2;letter-spacing:-.03em;margin:6px 0 4px;font-weight:640}
+p{margin:6px 0;line-height:1.5}
+nav{margin:15px 0 8px;gap:7px}
+nav div{display:flex;flex-wrap:wrap;gap:4px}
+button,summary{font:inherit;color:inherit;cursor:pointer}
+button{font-size:13px;padding:5px 9px;background:transparent;border:1px solid var(--line);border-radius:6px}
+button[aria-pressed="true"]{background:var(--area);border-color:var(--ink)}
+button:hover,button:focus-visible{border-color:var(--b)}
+aside{margin-top:12px}
+.a{color:var(--a)}.b{color:var(--b)}.warning{color:var(--warn)}
+.keys i{display:inline-block;width:9px;height:9px;background:currentColor;margin-right:5px}
+.keys .a i{border-radius:50%}
+#plot{height:230px;width:100%;overflow:visible;display:block;margin-top:6px}
+svg text{font:11px var(--font-sans,system-ui,sans-serif);fill:var(--soft)}
+svg [tabindex]:focus{outline:none}svg [tabindex]:focus .focus{stroke:var(--ink);stroke-dasharray:3 3}
+#pick{display:grid;grid-template-columns:1.38fr 1fr 1fr 1.12fr;gap:10px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:10px 0;margin:2px 0 9px}
+#pick b{font-size:16px;font-weight:600;display:block}
+#pick>div:not(:first-child){text-align:right}
+#pick small{display:block}
+#notes{font-size:13px;min-height:2.8em}
+details{margin-top:8px}
+summary{font-size:13px}
+.wrap{overflow-x:auto}
+table{font-size:12px;width:100%;border-collapse:collapse;white-space:nowrap;margin:8px auto}
+td,th{text-align:right;padding:6px 4px;border-bottom:1px solid var(--line)}
+td:first-child,th:first-child{text-align:left}
+@media(max-width:490px){button{font-size:12px;padding:5px 7px}#pick{grid-template-columns:1fr 1fr;gap:6px}#pick>div:nth-child(3){text-align:left}#plot{height:205px}#pick b{font-size:15px}}
+</style>
+</head>
+<body>
+<main>
+<header><span>DGX Spark · Qwen4-35B-A3B-FP8</span><span>4 fresh starts · 80 requests</span></header>
+<h1>How prompt length changes performance</h1>
+<p id="over"></p>
+<nav>
+<div id="corpus" role="group" aria-label="Input type"><button>Prose</button><button>Code</button></div>
+<div id="metric" role="group" aria-label="Measure"><button>Prefill</button><button>First token</button><button>Decode</button><button>Full reply</button></div>
+</nav>
+<aside><span class="keys"><span class="a"><i></i>Default</span><span class="b"><i></i>Coding preset</span></span><span id="unit"></span></aside>
+<svg id="plot" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Select an input size to inspect its two matched pairs"></svg>
+<div id="pick" aria-live="polite"></div>
+<p id="notes"></p>
+<details>
+<summary>Compare the two pairs at every input size</summary>
+<div class="wrap"><table><thead><tr><th>Size</th><th>Tokens</th><th>Cached</th><th>Default</th><th>Coding</th><th>Pair 1</th><th>Pair 2</th></tr></thead><tbody id="all"></tbody></table></div>
+<p>Each step doubles the nominal input size. The table shows measured token counts. Each plotted point averages two starts. Pair 1 compares starts 1 and 2. Pair 2 compares starts 4 and 3. Percentages are changes relative to default.</p>
+<p>Every comparison requires matching work, outputs and speculation, plus comparable GPU clocks and temperatures across starts and within estimated request intervals. At 64K and above, each input also needs comparable interior samples at three different time margins.</p>
+</details>
+<p>LLM Context Benchmarks · af6d8a4 · Greedy, thinking off, 128-token limit. The presets have different cache budgets. Each 64K and 128K request followed a 30 s pause. Each 256K request followed a 45 s pause. These pauses are outside the request timers. This small sample measures latency and throughput. Correctness needs separate tests.</p>
+</main>
+<script>
+'use strict';
+const D={"activity_checked":true,"cells":[{"actual":[514,514,514,514],"issues":[],"reused":[15,15,15,15],"series":[[1826.3440655,1824.872658,-0.080566,0.448348,-0.654117],[0.3799104,0.3795203,-0.1027,-0.161253,-0.048037],[90.3983607,90.5079702,0.121252,-0.471155,0.722361],[1.7848258,1.7834151,-0.079035,0.338369,-0.485948],[90.4878819,90.550021,0.068671,-0.526676,0.672623]],"size":0.5},{"actual":[561,561,561,561],"issues":[],"reused":[15,15,15,15],"series":[[2007.6612114,1989.0730458,-0.925862,-2.326749,0.517434],[0.2748712,0.2780754,1.165713,2.521209,-0.147814],[76.3312983,76.3638907,0.042699,-0.686938,0.788165],[1.9382474,1.9403391,0.107917,0.927253,-0.693067],[76.3701895,76.4135076,0.056721,-0.660418,0.789224]],"size":0.5},{"actual":[885,885,885,885],"issues":[],"reused":[15,15,15,15],"series":[[2965.7832012,2836.5963025,-4.355912,-8.413058,-0.192267],[0.2971676,0.3107073,4.556273,9.382164,-0.141105],[72.7840311,72.6450426,-0.19096,-1.156256,0.793783],[2.0417521,2.0583364,0.812258,2.334107,-0.678097],[72.8206963,72.6848875,-0.186498,-1.124792,0.770607]],"size":1.0},{"actual":[1124,1124,1124,1124],"issues":[],"reused":[15,15,15,15],"series":[[3052.2505488,3091.0474595,1.271092,0.317885,2.170098],[0.3672119,0.3635699,-0.991779,-0.264517,-1.763108],[78.4117697,78.0889315,-0.411722,-1.261718,0.454581],[1.9868503,1.9893056,0.12358,0.984527,-0.733137],[78.4369503,78.1381697,-0.380918,-1.252132,0.507206]],"size":1.0},{"actual":[2132,2132,2132,2132],"issues":[],"reused":[15,15,15,15],"series":[[3674.5141523,3670.8574479,-0.099515,4.032949,-4.111987],[0.5810949,0.5804045,-0.118818,-4.19775,4.084339],[67.3685664,67.5267518,0.234806,-0.102028,0.574311],[2.4655294,2.4608603,-0.189376,-0.892744,0.514629],[67.4087462,67.5472527,0.205473,-0.15557,0.569451]],"size":2.0},{"actual":[2202,2202,2202,2202],"issues":[],"reused":[15,15,15,15],"series":[[3887.8465718,3940.2488725,1.347849,1.454084,1.235445],[0.5680863,0.5608864,-1.267398,-1.289284,-1.246711],[76.110255,76.7078049,0.785111,1.249026,0.318164],[2.2361911,2.2157996,-0.911886,-1.270015,-0.560574],[76.1497829,76.7606376,0.802175,1.267341,0.333887]],"size":2.0},{"actual":[4170,4170,4170,4170],"issues":[],"reused":[15,15,15,15],"series":[[4212.1786548,4315.980304,2.464322,1.25972,3.664885],[0.9916253,0.9690786,-2.273719,-1.228536,-3.323676],[65.0039231,65.4665696,0.711721,0.438173,0.98729],[2.9448519,2.9084909,-1.234733,-0.693113,-1.774499],[65.0316908,65.4976517,0.716514,0.433016,1.002106]],"size":4.0},{"actual":[4348,4348,4348,4348],"issues":[],"reused":[15,15,15,15],"series":[[4416.0814375,4353.2347913,-1.423132,0.22732,-3.023904],[0.9863044,1.0012251,1.512792,-0.015648,3.086777],[73.9621626,74.2688826,0.414699,-0.515838,1.359487],[2.7030074,2.7105062,0.277426,0.308783,0.246043],[73.994239,74.3094205,0.425954,-0.500464,1.366827]],"size":4.0},{"actual":[8241,8241,8241,8241],"issues":[],"reused":[15,15,15,15],"series":[[4268.3581677,4298.5800027,0.708044,-0.598861,2.062943],[1.9360341,1.919365,-0.860994,0.458768,-2.134219],[72.6615116,72.9997748,0.465533,0.444544,0.486673],[3.6836163,3.6587875,-0.674034,0.039292,-1.371552],[72.6896318,73.0263081,0.46317,0.420973,0.505681]],"size":8.0},{"actual":[8708,8708,8708,8708],"issues":[],"reused":[15,15,15,15],"series":[[4421.9396912,4489.0300318,1.517215,2.058579,0.976174],[1.9730267,1.9428819,-1.527844,-1.971564,-1.084506],[97.2238428,97.4280512,0.210039,0.181562,0.238668],[3.2787781,3.2461475,-0.995206,-1.269445,-0.721644],[97.2872695,97.4683956,0.186177,0.204402,0.167864]],"size":8.0},{"actual":[16422,16422,16422,16422],"issues":[],"reused":[15,15,15,15],"series":[[4403.7310235,4566.6304926,3.699124,3.094099,4.310016],[3.7367578,3.6015881,-3.6173,-3.024394,-4.204094],[63.9101715,64.1844341,0.429138,0.061274,0.800873],[5.7232094,5.5796301,-2.508719,-1.98698,-3.025039],[63.9475835,64.2111911,0.412224,0.025534,0.803025]],"size":16.0},{"actual":[17475,17475,17475,17475],"issues":[],"reused":[15,15,15,15],"series":[[4553.8623352,4665.253601,2.446083,2.312965,2.580435],[3.8442582,3.7543832,-2.337902,-2.252828,-2.422217],[107.6435872,107.806846,0.151666,-0.305829,0.612664],[5.0234761,4.9314849,-1.831226,-1.667263,-1.99377],[107.735893,107.9095383,0.161177,-0.257847,0.583481]],"size":16.0},{"actual":[32719,32719,32719,32719],"issues":[],"reused":[15,15,15,15],"series":[[4530.9505579,4648.290177,2.589735,2.443249,2.736796],[7.2326664,7.0565905,-2.434454,-2.298023,-2.570358],[68.6280813,68.7085765,0.117292,-0.274094,0.511372],[9.082723,8.9042675,-1.964779,-1.775845,-2.152859],[68.6607769,68.7462713,0.124517,-0.277122,0.529025]],"size":32.0},{"actual":[35194,35194,35194,35194],"issues":[],"reused":[15,15,15,15],"series":[[4698.0225689,4820.9468019,2.61651,2.712254,2.520161],[7.5071463,7.3211193,-2.477999,-2.530272,-2.426103],[132.4142088,133.525526,0.839273,0.165654,1.521626],[8.4658684,8.2715335,-2.295511,-2.262904,-2.327859],[132.5053646,133.6860418,0.891041,0.187988,1.603516]],"size":32.0},{"actual":[65225,65225,65225,65225],"issues":[],"reused":[15,15,15,15],"series":[[4433.4400549,4727.2085399,6.626197,3.626789,9.796681],[14.7509182,13.8260384,-6.269981,-3.400547,-8.982426],[63.8426543,64.9640082,1.756434,2.757517,0.773586],[16.7398753,15.7804379,-5.731449,-3.313418,-8.037636],[63.8677595,64.9887138,1.755118,2.757042,0.77162]],"size":64.0},{"actual":[69898,69898,69898,69898],"issues":[],"reused":[15,15,15,15],"series":[[4622.5994461,4824.117687,4.359414,4.619756,4.100247],[15.1503361,14.539934,-4.028967,-4.230478,-3.826698],[116.9642465,118.31563,1.155382,0.392314,1.929819],[16.2357529,15.6125503,-3.838458,-3.979638,-3.696923],[117.0434868,118.4389651,1.192273,0.436831,1.959087]],"size":64.0},{"actual":[129223,129223,129223,129223],"issues":[],"reused":[15,15,15,15],"series":[[4484.4692933,4679.2162248,4.342697,3.598765,5.096658],[28.8688567,27.6949624,-4.0663,-3.37333,-4.750565],[55.7009989,56.2562578,0.996856,0.202503,1.805971],[31.149197,29.9520921,-3.843132,-3.143385,-4.533794],[55.7097557,56.2748116,1.014285,0.211443,1.832126]],"size":128.0},{"actual":[123740,123740,123740,123740],"issues":[],"reused":[15,15,15,15],"series":[[4660.6134623,4826.6428605,3.562394,3.389846,3.735429],[26.6007041,25.7261247,-3.287806,-3.096352,-3.478584],[75.1963022,75.5641269,0.489153,-0.169865,1.153537],[28.2895531,27.4066292,-3.121025,-2.902672,-3.338549],[75.2218311,75.5837095,0.481082,-0.166782,1.134131]],"size":128.0},{"actual":[260595,260595,260595,260595],"issues":[],"reused":[15,15,15,15],"series":[[4407.4180192,4590.2513854,4.14831,3.924867,4.373942],[59.2838589,56.9121684,-4.000567,-3.777227,-4.221695],[72.4833596,72.7473651,0.364229,0.569545,0.159585],[61.0354768,58.6574056,-3.896211,-3.685088,-4.105326],[72.5199325,72.7787615,0.356907,0.577017,0.137579]],"size":256.0},{"actual":[248310,248310,248310,248310],"issues":[],"reused":[15,15,15,15],"series":[[4379.7352037,4561.2713438,4.144911,4.189395,4.100157],[56.8443241,54.582056,-3.979761,-4.013008,-3.946717],[89.9162437,89.1577288,-0.843579,-0.376259,-1.315366],[58.2565516,56.0060802,-3.863036,-3.907036,-3.819309],[89.9521388,89.2105681,-0.824406,-0.379171,-1.273971]],"size":256.0}],"displayed":20,"pooled_match":true,"totals":{"early_stops":0,"eligible":20,"no_cache":0,"same_answers":20,"same_input_tokens":20,"same_speculation":20,"same_tokens":20,"usable_requests":80,"valid":20}};
+const $=id=>document.getElementById(id), T=D.totals;
+const units=['Uncached tokens/s','Seconds to first content','Generated tokens/s','Seconds for the reply'];
+const hints=['Server prefill time covers the uncached input.','First content includes client and server wait.','Server decode covers the 127 intervals after the first token.','Wall time includes the full streamed response.'];
+const issues=['a short or unusable completion','different input or cached counts','different answer text','different output tokens','different speculation counters','clock or temperature drift across starts','missing in-request samples','different in-request temperatures or clocks across starts','insufficient or inconsistent GPU samples for this long input'];
+let corpus=0, metric=0, selected=9;
+const pct=n=>(n>0?'+':'')+n.toFixed(2)+'%';
+const fmt=n=>n.toLocaleString('en-US',{minimumFractionDigits:metric===0?0:metric===2?1:3,maximumFractionDigits:metric===0?0:metric===2?1:3});
+const span=a=>Math.min(...a)===Math.max(...a)?a[0].toLocaleString('en-US'):Math.min(...a).toLocaleString('en-US')+'–'+Math.max(...a).toLocaleString('en-US');
+const items=()=>D.cells.filter((_,i)=>i%2===corpus);
+const line=(x,y,a,b,c='var(--line)')=>'<line x1="'+x+'" y1="'+y+'" x2="'+a+'" y2="'+b+'" stroke="'+c+'"/>';
+const label=(x,y,s,anchor)=>'<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'">'+s+'</text>';
+$('over').textContent=T.same_tokens+'/20 inputs produced identical token sequences across all four starts. '+D.displayed+'/20 passed the checks for displaying timings.';
+function highlight(i){
+ selected=i;
+ const cell=items()[selected], v=cell.series[metric], fields=$('pick');
+ document.querySelectorAll('#plot [data-pos]').forEach(e=>{e.setAttribute('fill',+e.dataset.pos===i?'var(--area)':'transparent')});
+ fields.innerHTML='<div><small>'+cell.size+'K target</small><b>'+span(cell.actual)+'</b><small>input tokens</small></div>';
+ if(!v){fields.innerHTML+='<div class="warning">Excluded</div>';$('notes').textContent='Timing excluded due to '+cell.issues.map(k=>issues[k]).join(', ')+'.';return}
+ fields.innerHTML+='<div><small>Default</small><b class="a">'+fmt(v[0])+'</b><small>two starts</small></div><div><small>Coding</small><b class="b">'+fmt(v[1])+'</b><small>two starts</small></div><div><small>Change</small><b>'+pct(v[2])+'</b><small>'+((metric%2)?'lower is faster':'higher is faster')+'</small></div>';
+ $('notes').textContent=span(cell.reused)+(span(cell.reused)==='1'?' input token was cached. ':' input tokens were cached. ')+'The two paired changes were '+pct(v[3])+' and '+pct(v[4])+'. '+hints[metric];
+}
+function draw(){
+ const itemsHere=items(), plot=$('plot'),width=plot.clientWidth,height=plot.clientHeight;
+ if(!width||!height)return;
+ const tight=width<480,L=44,R=18,B=height-30,W=width-L-R;
+ const x=i=>L+W*i/9;
+ const raw=Math.max(0,...itemsHere.flatMap(o=>o.series[metric]?.slice(0,2)??[]));
+ const max=raw||1, inc=10**Math.floor(Math.log10(max/4))/4, step=Math.ceil(max/4/inc)*inc;
+ const y=v=>B-(B-11)*v/(4*step), txt=n=>Number(n.toPrecision(5)).toLocaleString('en-US');
+ let html='', bands='', buttons='';
+ for(let i=0;i<5;i++)html+=line(L,y(i*step),width-R,y(i*step))+label(L-7,y(i*step)+4,txt(i*step),'end');
+ itemsHere.forEach((o,i)=>{
+  const pos=x(i);
+  if(!tight||i%2===1||i===0&&width>320)html+=label(pos,B+18,o.size+'K','middle');
+  const area='x="'+(pos-W/18)+'" y="0" width="'+W/9+'" height="'+(B+24)+'"';
+  bands+='<rect '+area+' data-pos="'+i+'" fill="transparent" rx="4"/>';
+  const v=o.series[metric], name=v?('default '+fmt(v[0])+', coding '+fmt(v[1])):'excluded';
+  if(!v)html+=label(pos,B-5,'×','middle');
+  buttons+='<g tabindex="0" role="button" aria-label="'+o.size+'K, '+name+'"><rect class="focus" '+area+' fill="transparent" style="cursor:pointer"/></g>';
+ });
+ for(let arm=0;arm<2;arm++){
+  const color=arm?'var(--b)':'var(--a)';
+  let path='', marks='', prev=false;
+  itemsHere.forEach((o,i)=>{
+    if(!o.series[metric]){prev=false;return}
+    const X=x(i),Y=y(o.series[metric][arm]);
+    path+=(prev?'L':'M')+X+' '+Y+' ';prev=true;
+    marks+=arm?'<rect x="'+(X-2.8)+'" y="'+(Y-2.8)+'" width="5.6" height="5.6" fill="'+color+'"/>':'<circle cx="'+X+'" cy="'+Y+'" r="5" fill="'+color+'"/>';
+  });
+  html+='<path d="'+path+'" fill="none" stroke="'+color+'" stroke-width="2.2" '+(arm?'':'stroke-dasharray="4 3"')+'/>'+marks;
+ }
+ plot.innerHTML=bands+html+buttons;
+ plot.querySelectorAll('g').forEach((g,i)=>{
+  g.onmouseenter=g.onfocus=g.onclick=()=>highlight(i);
+  g.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();highlight(i)}};
+ });
+ $('all').innerHTML=itemsHere.map(o=>{
+   const v=o.series[metric];
+   return '<tr><td>'+o.size+'K</td><td>'+span(o.actual)+'</td><td>'+span(o.reused)+'</td>'+(v?'<td>'+fmt(v[0])+'</td><td>'+fmt(v[1])+'</td><td>'+pct(v[3])+'</td><td>'+pct(v[4])+'</td>':'<td colspan="4">Excluded</td>')+'</tr>';
+ }).join('');
+ highlight(selected);
+}
+function select(name,i){
+ if(name==='corpus'){
+   corpus=i;
+   const last=items().map(o=>o.series.length>0).lastIndexOf(true);
+   if(!items()[selected].series.length && last>=0) selected=last;
+ }else metric=i;
+ $('unit').textContent=units[metric];
+ $(name).querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',String(j===i)));
+ draw();
+}
+for(const name of ['metric','corpus']){
+ $(name).querySelectorAll('button').forEach((b,i)=>b.onclick=()=>select(name,i));
+ select(name,0);
+}
+new ResizeObserver(draw).observe($('plot'));
+</script>
+</body>
+</html>

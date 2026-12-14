@@ -8,6 +8,16 @@ and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
 ## [Unreleased]
 
+## [1.6.0-rc.2] - 2026-12-14
+
+### Compare Qwen4 presets on one DGX Spark
+
+**Benchmark tools and results only.** This prerelease keeps the RC1 engine, all 22 patches, model and serving defaults unchanged. Both coding and the v1.5.0 defaults lost their CUDA context in separate long sessions. Stable 1.6.0 remains on hold. No fix or general decode or quality improvement is claimed.
+
+- [Compare two captures](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/blob/v1.6.0-rc.2/README.md#run-a-short-comparison) with Python 3.10+ and no extra packages. Check that the outputs match before comparing latency.
+- Open [the interactive report](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/blob/v1.6.0-rc.2/docs/context-benchmark.html) locally from the release archive. Explore 80 requests, 20 inputs and the two test orders. At the 256K target the first token arrived 2.37 seconds earlier for prose and 2.26 seconds earlier for code on the coding preset.
+- Read the [measurement log](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/blob/v1.6.0-rc.2/docs/OPTIMIZATION_LOG.md) for the matched controls, GPU activity, loop tests, missed cases and both long-session failures.
+
 ## [1.6.0-rc.1] - 2026-12-13
 
 ### Coding preset for DGX Spark
@@ -202,7 +212,8 @@ See the [full experiment log](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Sp
   - Prefix cache reuse: **`99.3%–99.5%`** warm hit rate (`0.22–0.23 s` warm prefill), **`0.0%`** bust control.
   - DFlash2 & concurrent batch parity: **`100%` bit-exact**.
 
-[Unreleased]: https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.6.0-rc.1...HEAD
+[Unreleased]: https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.6.0-rc.2...HEAD
+[1.6.0-rc.2]: https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.6.0-rc.1...v1.6.0-rc.2
 [1.6.0-rc.1]: https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.5.0...v1.6.0-rc.1
 [1.5.0]: https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.3.0...v1.4.0

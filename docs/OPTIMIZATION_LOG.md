@@ -6,9 +6,11 @@
 >
 > **Engine Base:** `ashhart/TensorFold` (`3d0b1b50`) + sequential patches `0001..0022`
 >
-> **Date:** 2026-12-10
+> **Initial measurements:** 2026-12-10
 >
-> **Standard:** Every number below is verbatim-measured on NVIDIA DGX Spark; zero extrapolations.
+> **Method:** Rates and scores come from measurements on this DGX Spark. Derived estimates and excluded runs are identified in the dated entries.
+
+**December 14, 2026 · Stable release on hold.** The v1.6.0-rc.1 coding preset and the v1.5.0 defaults each lost their CUDA context in a long session. The two configurations share the same 22 engine patches. One coding session finished successfully on a different workload. The [session results](#2026-12-14--current-chronos-workload-and-release-status) explain why faster first tokens on fresh servers leave the reliability question open.
 
 ---
 
@@ -455,4 +457,27 @@ A warp waiting on data can keep an SM active. [NVIDIA's activity counters](https
 
 I used the [GB10 method from Panigrahy et al.](https://arxiv.org/html/2611.29915v1) to count 32 bytes per read miss or write sector at L2. The first calibration ran on the SMs and missed the copy-engine check, so I excluded its bandwidth figures. In the second run I copied 8 GiB to the GPU and 8 GiB back using pinned host memory. Each copy reads the source and writes the destination. That gives 16 GiB of expected reads and 16 GiB of expected writes, both measured within 0.7% of target. The copy-engine counter covered both operations and reported 32.000 GiB.
 
-During prose, 98.3% of the estimated payload came from read misses. Tracking bytes read per accepted token is a useful next test. Repeated writes can inflate this estimate relative to physical traffic on the [Spark's shared LPDDR5X](https://docs.nvidia.com/dgx/dgx-spark/hardware.html). This was a profiling run. I used separate, uninstrumented runs to compare speed.
+During prose, 98.3% of the estimated payload came from read misses. To compare future changes, hold outputs fixed and track bytes read per returned token. Repeated writes can inflate this estimate relative to physical traffic on the [Spark's shared LPDDR5X](https://docs.nvidia.com/dgx/dgx-spark/hardware.html). This was a profiling run. I used separate, uninstrumented runs to compare speed.
+
+### Traffic per returned token
+
+Across three 1,024-token prose replies, I measured about **3.30 GB of L2 payload per output token**, including 3.24 GB from read misses. I counted each output token once. The numerator covers each complete client request, including a 60-token prompt with 15 tokens cached, speculative work and other device activity. I used only the calibrated second recording from the [Qwen4 GPU profile](#2026-12-14--qwen4-gpu-activity-on-spark). Excluding or including every boundary sample in full gave 3.2946 and 3.2957 GB per token. The three individual requests ranged from 3.24 to 3.40 GB per token.
+
+## 2026-12-14 · LLM Context Benchmarks from 0.5K to 256K
+
+At a 256K target, the coding preset returned the first token about **2.3 seconds sooner** on both code and prose. Nearly all the saving came from prefill. The code example generated slightly more slowly once the first token arrived.
+
+| Input | Actual tokens | First token, default | First token, coding | Prefill rate change | Server decode change |
+|---|---:|---:|---:|---:|---:|
+| 64K prose | 65,225 | 14.75 s | 13.83 s | +6.63% | +1.76% |
+| 64K code | 69,898 | 15.15 s | 14.54 s | +4.36% | +1.16% |
+| 128K prose | 129,223 | 28.87 s | 27.69 s | +4.34% | +1.00% |
+| 128K code | 123,740 | 26.60 s | 25.73 s | +3.56% | +0.49% |
+| 256K prose | 260,595 | 59.28 s | 56.91 s | +4.15% | +0.36% |
+| 256K code | 248,310 | 56.84 s | 54.58 s | +4.14% | −0.84% |
+
+I used [Ivan Fioravanti’s LLM Context Benchmarks](https://github.com/ivanfioravanti/llm_context_benchmarks/tree/af6d8a42488bbc7686e34b7fb37b609a7e403b65) with a distinct fixed prefix per input. Each fresh server received the same 20 streaming requests, one at a time, with greedy decoding and thinking disabled. I ran the default, coding, coding and default settings in that order on the same 22-patch image. All 80 requests reused 15 tokens and returned 128. For each input, the answer and token hashes matched across all four starts.
+
+I discarded an earlier default run with two thermal slowdown flags. The four new runs had identical pauses before long inputs, outside request timing. None showed thermal slowdown. Each of the six rows above had a shorter first-token wait and a shorter full response time in both pair orders. At 1K prose the average wait increased by 14 ms.
+
+These are two starts per preset. The default received 29.7 and 29.3 GiB of prompt cache. Coding received 12 GiB both times. The measurements include this difference. They cannot establish a general decode gain, answer quality or long-session reliability.
