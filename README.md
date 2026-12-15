@@ -1,4 +1,26 @@
-# Qwen4 on one DGX Spark
+<h1 align="center">Qwen4-35B-A3B-FP8 on one DGX Spark (TensorFold)</h1>
+
+<p align="center">
+  <sub>by <a href="https://github.com/Haki0x">Haki0x</a>
+  <br>
+  <sub><b>Qwen4-35B-A3B-FP8 (`1207` MTP) + BF16 n-gram PLE</b> · 512K×4 / 1M×3 · patches <code>0001</code>–<code>0023</code> · 0-CVE Chainguard</sub>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/actions/workflows/ci.yml"><img src="https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/releases/latest"><img src="https://img.shields.io/github/v/release/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold?display_name=tag&amp;sort=semver" alt="Latest Release"></a>
+</p>
+
+<p align="center">
+  <a href="https://huggingface.co/Haki0x"><img src="https://img.shields.io/badge/Hugging%20Face-Models-FFD21E?style=for-the-badge&amp;logo=huggingface&amp;logoColor=white" alt="Hugging Face models"></a>
+  <a href="https://ko-fi.com/haki0x"><img src="https://img.shields.io/badge/Ko--fi-Support%20my%20work-FF5E5B?style=for-the-badge&amp;logo=ko-fi&amp;logoColor=white" alt="Support my work on Ko-fi"></a>
+  <a href="https://x.com/Haki0x"><img src="https://img.shields.io/badge/X-%40Haki0x-000000?style=for-the-badge&amp;logo=x&amp;logoColor=white" alt="Follow @Haki0x on X"></a>
+</p>
+
+<p align="center">
+  <a href="https://alfonsofortunato.com/"><img src="https://img.shields.io/badge/Website-alfonsofortunato.com-111111?style=for-the-badge&amp;logo=googlechrome&amp;logoColor=white" alt="Website of Alfonso Fortunato"></a>
+  <a href="mailto:fortunato.alfonso@proton.me"><img src="https://img.shields.io/badge/Email-fortunato.alfonso%40proton.me-6D4AFF?style=for-the-badge&amp;logo=protonmail&amp;logoColor=white" alt="Email Alfonso Fortunato"></a>
+</p>
 
 Run [Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) with an OpenAI-compatible API, **four 512K context windows** and built-in speculative decoding.
 
@@ -61,5 +83,3 @@ PRESET=coding ./start.sh restart     # Switch to coding for this launch
 | `LIBERATED` | `0` | `1` for [AEON4 Liberated](docs/CONFIGURATION.md#aeon4-liberated), a separate download |
 
 [All settings and examples](docs/CONFIGURATION.md) · [Benchmarks and checks](docs/BENCHMARKS.md) · [Release notes](CHANGELOG.md) · [Credits](CREDITS.md)
-
-[Alfonso Fortunato](https://alfonsofortunato.com/) · [Haki0x](https://github.com/Haki0x) · [Hugging Face](https://huggingface.co/Haki0x) · [Ko-fi](https://ko-fi.com/haki0x) · [X](https://x.com/Haki0x) · [Email](mailto:fortunato.alfonso@proton.me)
