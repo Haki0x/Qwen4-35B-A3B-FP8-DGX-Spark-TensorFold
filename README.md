@@ -22,6 +22,10 @@
   <a href="mailto:fortunato.alfonso@proton.me"><img src="https://img.shields.io/badge/Email-fortunato.alfonso%40proton.me-6D4AFF?style=for-the-badge&amp;logo=protonmail&amp;logoColor=white" alt="Email Alfonso Fortunato"></a>
 </p>
 
+<p align="center">
+  Opt-in abliterated weights: <a href="https://huggingface.co/AEON-7/AEON4-35B-A3B-LIBERATED-FP8">AEON4-35B-A3B-LIBERATED-FP8</a> by <a href="https://github.com/AEON-7">AEON-7</a> (<a href="https://github.com/AEON-7/AEON4-35B-A3B-LIBERATED">AEON-7/AEON4-35B-A3B-LIBERATED</a>). AEON-7 authored the abliterated checkpoint; enable it with <code>LIBERATED=1</code> (off by default).
+</p>
+
 ## Compare presets on your Spark · v1.6.0-rc.2
 
 **Benchmark prerelease.** The model, serving defaults and benchmark tools are unchanged. Patch `0023` changes the `cuda_window_graph` teardown, graph keys, MTP retry rows and QSA cluster-selection key as a candidate fix for the CUDA illegal-address reports: teardown drains the stream, falls back to the context and exits if neither proves completion; graph keys cover the missing cache/page/KV/prompt fields and the QSA cluster-selection boundary; snapshot-marked passes stay eager; MTP piece runs restore their row count so eager retries after a failed upload keep the original rows. One uninterrupted **1 h 54 min** coding-preset validation session on the final image (`sha256:a21182ff…`, `patches=3323f51f9188`) completed Tool Eval Hard **91/100**, SixCat strict **77.5%**, Chronos **84/100**, Local Coding **31/34**, exact pre/post **PASS**, with **zero** CUDA/illegal-address/OOM/fatal log lines. That is one sustained session, not proof for every workload; stable 1.6.0 remains on hold. See the [session results](docs/OPTIMIZATION_LOG.md#2026-12-14--current-chronos-workload-and-release-status).
@@ -126,7 +130,7 @@ Measured on a single DGX Spark (`121.6 GiB` unified memory, `KV_DTYPE=fp8`, `DRA
 
 - An **NVIDIA DGX Spark** (or another GB10 system with 128 GB of unified memory, `aarch64`), with nothing else large in memory.
 - Docker with the NVIDIA Container Toolkit, and your user in the `docker` group.
-- ~2 GB free under Docker's root when pulling a prebuilt slim image (`PREBUILT_IMAGE`), or ~40 GB when building locally from source (`BUILD_LOCAL=1` / default when `PREBUILT_IMAGE` is unset), plus ~56.1 GiB (`60.2 GB`) for the FP8 `1207` MTP checkpoint and ~38.4 GiB for the default BF16 n-gram PLE shards (omit with `BF16_NGRAM=0`). Optional `DRAFTER=dflash2` adds ~0.8 GiB.
+- ~2 GB free under Docker's root when pulling a prebuilt slim image (`PREBUILT_IMAGE`), or ~40 GB when building locally from source (`BUILD_LOCAL=1` / default when `PREBUILT_IMAGE` is unset), plus ~56.1 GiB (`60.2 GB`) for the FP8 `1207` MTP checkpoint and ~38.4 GiB for the default BF16 n-gram PLE shards (omit with `BF16_NGRAM=0`). Optional `DRAFTER=dflash2` adds ~0.8 GiB. Opt-in `LIBERATED=1` downloads the ~74.6 GiB AEON4-35B-A3B-LIBERATED-FP8 snapshot into `LIBERATED_RAW_DIR` and builds a ~3.6 GiB converted overlay in `MODEL_DIR` (the host `python3` needs `numpy` for the one-time conversion).
 
 ## Quick start
 
@@ -154,6 +158,7 @@ THINKING_GOVERNOR=auto ./start.sh restart    # Smart 8K elastic governor (effort
 THINKING_GOVERNOR=1 ./start.sh restart       # Fixed 8192 Pareto governor (B=8192, R=4096, loop-guard, tool-think-close)
 DRAFTER=dflash2 SUFFIX_SPEC=1 ./start.sh restart  # opt-in DFlash2 fallback + CPU suffix-lookup speculation
 BF16_NGRAM=0 ./start.sh restart              # use bundled FP8 PLE (~56 GiB disk, skips BF16 ngram shards)
+LIBERATED=1 ./start.sh restart               # opt-in AEON4-35B-A3B-LIBERATED-FP8 (abliterated), stock remains default
 PARALLEL=2 KV_DTYPE=bf16 ./start.sh restart  # exact BF16 KV cache
 DRAFTS=0 ./start.sh restart                  # disable speculative drafting (--no-drafts)
 ./stop.sh                                    # stop the container
@@ -164,6 +169,28 @@ curl -s http://<spark-address>:8888/health
 - `FOREGROUND=1 ./start.sh` stays attached.
 - `DRY_RUN=1 ./start.sh` prints the `docker run` command without creating, stopping, or starting anything.
 - Extra arguments pass straight to `tensorfold-native serve` (`./start.sh restart --context 262144`).
+
+### Opt-in AEON4-35B-A3B-LIBERATED (`LIBERATED=1`)
+
+`LIBERATED=1` selects the abliterated [AEON4-35B-A3B-LIBERATED-FP8](https://huggingface.co/AEON-7/AEON4-35B-A3B-LIBERATED-FP8) checkpoint authored by [AEON-7](https://github.com/AEON-7). It is off by default; `LIBERATED=0` (or unset) keeps stock `Qwen/Qwen4-35B-A3B-FP8` unchanged.
+
+On first prepare with `LIBERATED=1`, `scripts/fetch.sh` downloads the pinned AEON4 FP8 snapshot (including its 41 GB BF16 n-gram PLE table) plus matching `tokenizer-compat` files, then `scripts/aeon4_convert.py` builds a converted checkpoint overlay in `MODEL_DIR`: AEON4's per-output-channel FP8 dense projections are dequantized to BF16, its fused BF16 MTP experts are repacked as 128×128 block-FP8, the routed experts stay block-FP8, and the BF16 PLE shards are reused directly. `prepare.sh` verifies pinned SHA-256 hashes of the raw snapshot and the converted overlay. All serving presets, governors and drafters work the same way as with the stock checkpoint.
+
+```bash
+LIBERATED=1 ./start.sh restart
+PRESET=coding LIBERATED=1 ./start.sh restart
+```
+
+Measured on one DGX Spark in one uninterrupted **2 h 9 min** session with the final image (`sha256:a21182ff…`, `patches=3323f51f9188`), `PRESET=coding` (512K x 4, 12 GiB cache, MTP4 lean prefill, FP8 KV, BF16 PLE, auto governor):
+
+| Suite | AEON4-35B-A3B-LIBERATED-FP8 | Stock Qwen4-35B-A3B-FP8 (same config) |
+| --- | --- | --- |
+| Tool Eval Hard 104 | **86/100** (179/208, Adequate safety-capped; 5 warnings: TC-51, TC-74, TC-91, TC-92, TC-98) | 91/100 (190/208; TC-92) |
+| SixCat strict 120 | **65.83%** (knowledge 60, math 90, truth 35, instruct 55, code 70, tools 85; complete, no timeout/errors; loop-failures flagged in knowledge and code) | 77.5% |
+| Chronos 0.8.0 / rubric 3.4 | **76/100** (164/216; 77 pass, 10 partial, 21 fail; 1 truncation; 4 integrity violations; median decode 37.4 tok/s) | 84/100 (181/216; 4 truncations; 0 integrity violations; median decode 47.2 tok/s) |
+| Local Coding Eval Core 6 (`--reasoning-effort auto`) | **36/38 assertions**, 4/6 tasks fully passed | 31/34 assertions, 4/6 tasks fully passed |
+
+Stage walls: exact pre 28 s, Tool 427 s, SixCat 1,768 s, Chronos 3,847 s, Local Coding 1,449 s, exact post 28 s. `exact.py` pre and post both **PASS** (297 drafts; serial/no-draft/concurrent token hashes match), server logs have **0** CUDA-error/illegal-address/OOM/fatal lines, and 1,086 `cuda_window_graph` stat lines confirm the graph path stayed active. `tf-san` was restored to its original container ID. The abliterated checkpoint raises safety-sensitive failures as expected; these numbers are one session, not a broader soak.
 
 ### Serving geometry presets (`PRESET`)
 
@@ -213,8 +240,10 @@ All defaults live in [`scripts/config.sh`](scripts/config.sh). Override them fro
 | --- | --- | --- |
 | `PRESET` | `default` | `default` / `512k`, `coding`, `1m-3x` or `1m-2x`. See the geometry table. Explicit `CONTEXT`, `PARALLEL` and `PROMPT_CACHE_GIB` win. |
 | `TF_FLASHNEXT_PREFILL_MTP_LEAN` | `1` for coding with MTP, engine default `0` otherwise | Maintain only the MTP KV and indexer caches for prompt-only rows. Set `0` to compare with regular MTP prefill under the same preset. |
-| `MODEL_DIR` | `$HOME/models/hf/Qwen4-35B-A3B-FP8` | FP8 `1207` MTP checkpoint folder (`96ea0a8503ca`) |
-| `BF16_NGRAM` | `1` | `1`: stream unquantized BF16 n-gram PLE shards (default); `0`: bundled FP8 PLE |
+| `LIBERATED` | `0` | opt-in `1`: serve AEON4-35B-A3B-LIBERATED-FP8 (abliterated) from the converted overlay; `0` keeps stock Qwen4 |
+| `MODEL_DIR` | `$HOME/models/hf/Qwen4-35B-A3B-FP8` (stock) / `$HOME/models/hf/AEON4-35B-A3B-LIBERATED-FP8` (`LIBERATED=1`) | stock FP8 checkpoint folder (`96ea0a8503ca`), or the converted AEON4 overlay when `LIBERATED=1` |
+| `LIBERATED_RAW_DIR` | `$HOME/models/hf/aeon4-liberated-raw` | pinned raw AEON4-35B-A3B-LIBERATED-FP8 snapshot fetched and verified when `LIBERATED=1` |
+| `BF16_NGRAM` | `1` | `1`: stream unquantized BF16 n-gram PLE shards (default); `0`: bundled FP8 PLE. `LIBERATED=1` always uses its bundled BF16 PLE |
 | `BF16_NGRAM_DIR` | `$HOME/models/hf/Qwen4-35B-A3B-FP8-bf16ngram` | assembled BF16 n-gram overlay mounted at `/models/qwen4` when `BF16_NGRAM=1` |
 | `DRAFTER` | `mtp` | `mtp`: embedded `1207` MTP (`TF_FLASHNEXT_DRAFTS=4`, zero extra download); `dflash2`: opt-in RadixArk DFlash2 fallback |
 | `DRAFTER_DIR` | `$HOME/models/hf/Qwen4-35B-A3B-Dflash2` | DFlash2 folder (only fetched/mounted when `DRAFTER=dflash2`) |

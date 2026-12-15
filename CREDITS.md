@@ -5,6 +5,7 @@ This repository is a thin layer of scripts and CUDA/Zig patches. Almost everythi
 ## Model
 
 - **[Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)** by the Qwen team: the 35B-A3B hybrid DeltaNet + GQA mixture-of-experts model with 20B n-gram PLE embeddings, block-wise 128×128 E4M3 FP8 routed experts, and the **`1207` embedded 2B Multi-Token Prediction (MTP) head** (`96ea0a8503ca`, default drafter in `v1.5.0`), plus its tokenizer and chat template. Apache-2.0.
+- **[AEON4-35B-A3B-LIBERATED](https://github.com/AEON-7/AEON4-35B-A3B-LIBERATED)** by [AEON-7](https://github.com/AEON-7) (AEON Forge): the abliterated Qwen4-35B-A3B weights, including the pinned [AEON4-35B-A3B-LIBERATED-FP8](https://huggingface.co/AEON-7/AEON4-35B-A3B-LIBERATED-FP8) checkpoint served opt-in with `LIBERATED=1`. `scripts/aeon4_convert.py` converts its per-channel FP8 dense projections to BF16, repacks its fused BF16 MTP experts to block FP8, and reuses its BF16 PLE shards for TensorFold's FP8 layout. Apache-2.0.
 - **[Qwen4-35B-A3B-Dflash2](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2)** by RadixArk: the opt-in fallback 5-layer DFlash2 block-diffusion draft model (`DRAFTER=dflash2`; 8-token blocks, 2,048-token sliding window, rank-256 top-16 candidate selector). Read unmodified from its pinned revision.
 - **[DFlash](https://github.com/z-lab/dflash)** by Jian Chen, Yesheng Liang and Zhijian Liu (z-lab, MIT): block diffusion for speculative decoding, the method the draft model and its serving follow.
 

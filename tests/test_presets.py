@@ -79,6 +79,30 @@ class Presets(unittest.TestCase):
             self.assertNotIn("TF_FLASHNEXT_PREFILL_MTP_LEAN=1", cmd)
             self.assertNotIn("TF_FLASHNEXT_DRAFTS=4", cmd)
 
+    def test_liberated_is_opt_in(self):
+        def served_name(cmd):
+            return cmd[[i for i, token in enumerate(cmd) if token == "--name"][-1] + 1]
+
+        default = self.launch()
+        self.assertNotIn("aeon4-liberated-raw", " ".join(default))
+        self.assertEqual(served_name(default), "Qwen4-35B-A3B-FP8")
+        raw = self.root / "models/hf/aeon4-liberated-raw"
+        model = self.root / "models/hf/AEON4-35B-A3B-LIBERATED-FP8"
+        raw.mkdir(parents=True)
+        (model / "tokenizer-compat").mkdir(parents=True)
+        (model / "config.json").write_text("{}")
+        (model / "model.safetensors.index.json").write_text("{}")
+        (model / "model-aeon4-dense-00001-of-00004.safetensors").write_bytes(b"")
+        (model / "model-aeon4-mtp.safetensors").write_bytes(b"")
+        (model / "tiktoken.model").write_text("x")
+        for name in ("tokenizer.json", "tokenizer_config.json", "chat_template.jinja"):
+            (model / "tokenizer-compat" / name).write_text("{}")
+        cmd = self.launch(LIBERATED="1")
+        self.assertEqual(served_name(cmd), "AEON4-35B-A3B-LIBERATED-FP8")
+        self.assertIn(f"{raw.resolve()}:{raw.resolve()}:ro", cmd)
+        self.assertIn(f"{model.resolve()}:/models/qwen4:ro", cmd)
+        self.assertNotIn("--drafter", cmd)
+
 
 if __name__ == "__main__":
     unittest.main()

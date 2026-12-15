@@ -18,6 +18,7 @@
 #   CONTEXT=262144 ./start.sh restart  # a shorter window leaves memory for more streams or the prompt cache
 #   PARALLEL=2 KV_DTYPE=bf16 ./start.sh restart  # exact BF16 KV cache
 #   BF16_NGRAM=0 ./start.sh restart    # use bundled FP8 PLE instead of BF16 ngram overlay (~56 GiB disk)
+#   LIBERATED=1 ./start.sh restart     # opt-in AEON4-35B-A3B-LIBERATED-FP8 (abliterated, converted at prepare)
 #   DRAFTS=0 ./start.sh restart        # no drafter (--no-drafts)
 #   DRY_RUN=1 ./start.sh               # print the docker command and exit
 # Extra arguments go to tensorfold-native serve after the defaults, so they win.
@@ -25,8 +26,9 @@
 #   serving  PRESET (default | 512k | coding | 1m-3x | 1m-2x), CONTEXT, PARALLEL, MAX_TOKENS, THINKING,
 #            THINKING_GOVERNOR (0 | 1 | auto), REASONING_EFFORT, THINKING_BUDGET, THINKING_RESERVE, LOOP_GUARD,
 #            TOOL_THINK_CLOSE, PROMPT_CACHE_GIB, DRAFTS, DRAFTER (mtp | dflash2), SUFFIX_SPEC, KV_DTYPE, BF16_NGRAM,
-#            VISION, VISION_URLS, VISION_MAX_IMAGES, VISION_IMAGE_TOKENS, TEMPERATURE, TOP_P, TOP_K, SERVED_NAME, HOST, PORT
-#   files    MODEL_DIR, BF16_NGRAM_RAW_DIR, BF16_NGRAM_DIR, DRAFTER_DIR, KERNEL_CACHE, STATE_DIR
+#            LIBERATED (0 | 1), VISION, VISION_URLS, VISION_MAX_IMAGES, VISION_IMAGE_TOKENS,
+#            TEMPERATURE, TOP_P, TOP_K, SERVED_NAME, HOST, PORT
+#   files    MODEL_DIR, LIBERATED_RAW_DIR, BF16_NGRAM_RAW_DIR, BF16_NGRAM_DIR, DRAFTER_DIR, KERNEL_CACHE, STATE_DIR
 #   image    IMAGE, TF_REPO, TF_REF, ZIG_VERSION, BASE_IMAGE, RUNTIME_BASE_IMAGE, HF_CONTAINER_REPO,
 #            PREBUILT_IMAGE, BUILD_LOCAL, NATIVE_FP_DECODE, CONTAINER_NAME
 #   setup    PREPARE (auto | 1 | 0), FOREGROUND=1, WAIT_TIMEOUT, DRY_RUN=1, MEM_NEED_GIB, MEM_CHECK=0
@@ -50,7 +52,7 @@ for arg in "$@"; do [[ "$arg" == -h || "$arg" == --help ]] && { usage; exit 0; }
 [[ "$PARALLEL" =~ ^([1-9]|1[0-6])$ ]] || die "PARALLEL is 1 to 16, not $PARALLEL"
 [[ "$MAX_TOKENS" =~ ^[1-9][0-9]*$ ]] || die "MAX_TOKENS is a token count, not $MAX_TOKENS"
 [[ "$THINKING_GOVERNOR" =~ ^(0|1|auto)$ ]] || die "THINKING_GOVERNOR is 0, 1 or auto, not $THINKING_GOVERNOR"
-for v in THINKING DRAFTS VISION VISION_URLS LOOP_GUARD TOOL_THINK_CLOSE BF16_NGRAM SUFFIX_SPEC; do [[ "${!v}" =~ ^[01]$ ]] || die "$v is 0 or 1, not ${!v}"; done
+for v in THINKING DRAFTS VISION VISION_URLS LOOP_GUARD TOOL_THINK_CLOSE BF16_NGRAM SUFFIX_SPEC LIBERATED; do [[ "${!v}" =~ ^[01]$ ]] || die "$v is 0 or 1, not ${!v}"; done
 [[ -z "$REASONING_EFFORT" || "$REASONING_EFFORT" =~ ^(auto|minimal|low|medium|high|xhigh|max)$ ]] ||
   die "REASONING_EFFORT is auto, minimal, low, medium, high, xhigh or max, not $REASONING_EFFORT"
 [[ -z "$THINKING_BUDGET" || "$THINKING_BUDGET" =~ ^[1-9][0-9]*$ ]] || die "THINKING_BUDGET is a positive token count, not $THINKING_BUDGET"
@@ -151,7 +153,7 @@ echo
 banner
 printf '\n%s  Mia'"'"'s TensorFold Start Script%s\n' "$M" "$R"
 printf '%s  %s · %s at once · %s-token window · %s KV · %s GiB cache · %s PLE · drafts %s%s · port %s%s\n\n' "$D" "$MODEL_LABEL" \
-  "$EFF_PAR" "$EFF_CTX" "$EFF_KV" "${EFF_CACHE:-auto}" "$( [[ "$BF16_NGRAM" == 1 ]] && echo BF16 || echo FP8 )" "$EFF_DRAFTS_LABEL" \
+  "$EFF_PAR" "$EFF_CTX" "$EFF_KV" "${EFF_CACHE:-auto}" "$( [[ "$LIBERATED" == 1 || "$BF16_NGRAM" == 1 ]] && echo BF16 || echo FP8 )" "$EFF_DRAFTS_LABEL" \
   "$( [[ -n "$GOV_SUMMARY" ]] && echo " · governor ($GOV_SUMMARY)" || echo '' )" "$EFF_PORT" "$R"
 STEPS=5
 step() { printf '%s[%s/%s]%s %s%s%s\n' "$M" "$1" "$STEPS" "$R" "$B" "$2" "$R"; }
@@ -192,11 +194,25 @@ if (( have_image )); then
 fi
 KCACHE=$(docker image inspect -f '{{index .Config.Labels "tf.patches"}}' "$IMAGE" 2>/dev/null || true)
 [[ "$KCACHE" =~ ^[0-9a-f]{12}$ ]] || KCACHE=$(image_hash)
-[[ -f "$MODEL_DIR/config.json" && -f "$MODEL_DIR/model-00001-of-00033.safetensors" ]] || missing "$MODEL_DIR holds no Qwen4-35B-A3B-FP8 checkpoint: set MODEL_DIR"
+if [[ "$LIBERATED" == 1 ]]; then
+  [[ -f "$MODEL_DIR/config.json" && -f "$MODEL_DIR/model.safetensors.index.json" && -f "$MODEL_DIR/model-aeon4-dense-00001-of-00004.safetensors" && -f "$MODEL_DIR/model-aeon4-mtp.safetensors" ]] ||
+    missing "$MODEL_DIR holds no converted AEON4-35B-A3B-LIBERATED-FP8 checkpoint: run LIBERATED=1 ./scripts/prepare.sh or unset MODEL_DIR"
+else
+  [[ -f "$MODEL_DIR/config.json" && -f "$MODEL_DIR/model-00001-of-00033.safetensors" ]] || missing "$MODEL_DIR holds no Qwen4-35B-A3B-FP8 checkpoint: set MODEL_DIR"
+fi
 if ! shadow_err=$(check_no_shadows); then missing "$shadow_err"; fi
 MODEL_MOUNTS=(-v "$MODEL_DIR":"$MODEL_MOUNT":ro)
 SERVE_MODEL_HOST_DIR="$MODEL_DIR"
-if [[ "$BF16_NGRAM" == 1 ]]; then
+if [[ "$LIBERATED" == 1 ]]; then
+  [[ -d "$LIBERATED_RAW_DIR" ]] || missing "$LIBERATED_RAW_DIR holds no raw AEON4 checkpoint: run LIBERATED=1 scripts/prepare.sh"
+  _md_real=$(readlink -f "$MODEL_DIR")
+  _raw_real=$(readlink -f "$LIBERATED_RAW_DIR")
+  MODEL_MOUNTS=(
+    -v "$_raw_real":"$_raw_real":ro
+    -v "$_md_real":"$MODEL_MOUNT":ro
+  )
+  SERVE_MODEL_HOST_DIR="$MODEL_DIR"
+elif [[ "$BF16_NGRAM" == 1 ]]; then
   [[ -f "$BF16_NGRAM_DIR/config.json" && -f "$BF16_NGRAM_DIR/$BF16_NGRAM_EXTRACTED11_NAME" ]] ||
     missing "$BF16_NGRAM_DIR holds no BF16 ngram overlay: run scripts/prepare.sh or set BF16_NGRAM=0"
   _m_real=$(readlink -f "$MODEL_DIR")
@@ -386,9 +402,14 @@ done < <(env | grep -E '^(TENSORFOLD|TF_FLASHNEXT|TF_QWEN4|TF_THINK|TF_REASONING
 KEY_ARGS=(); [[ -z "${TENSORFOLD_API_KEY:-}" ]] || { export TENSORFOLD_API_KEY; KEY_ARGS=(-e TENSORFOLD_API_KEY); }
 
 step 3 "Launch: container $CONTAINER_NAME"
-if (( ! DRY )) && [[ "$BF16_NGRAM" == 1 ]]; then
-  # Drop page-cached BF16 ngram shards from first-run download/hashing so cuMemGetInfo sees full UMA headroom for the prompt cache.
-  python3 -I - "$BF16_NGRAM_RAW_DIR" "$BF16_NGRAM_DIR" "$MODEL_DIR" <<'PY' 2>/dev/null || true
+if (( ! DRY )) && { [[ "$LIBERATED" == 1 ]] || [[ "$BF16_NGRAM" == 1 ]]; }; then
+  # Drop page-cached ngram shards from first-run download/hashing so cuMemGetInfo sees full UMA headroom for the prompt cache.
+  if [[ "$LIBERATED" == 1 ]]; then
+    _cache_dirs=("$LIBERATED_RAW_DIR" "$MODEL_DIR")
+  else
+    _cache_dirs=("$BF16_NGRAM_RAW_DIR" "$BF16_NGRAM_DIR" "$MODEL_DIR")
+  fi
+  python3 -I - "${_cache_dirs[@]}" <<'PY' 2>/dev/null || true
 import glob, os, sys
 for d in sys.argv[1:]:
     for p in glob.glob(os.path.join(d, "*.safetensors")):
@@ -399,6 +420,7 @@ for d in sys.argv[1:]:
             finally:
                 os.close(fd)
 PY
+  unset _cache_dirs
 fi
 log "tensorfold-native serve $MODEL_MOUNT --name $SERVED_NAME --host $HOST --port $PORT ${SERVE_ARGS[*]}${USER_ARGS[*]+ ${USER_ARGS[*]}}"
 here_cmd=(docker run -d --name "$CONTAINER_NAME"

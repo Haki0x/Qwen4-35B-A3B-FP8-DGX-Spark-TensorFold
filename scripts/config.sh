@@ -16,17 +16,37 @@ if [[ -f .env ]]; then
 fi
 unset _line _key _value
 
+# Opt-in abliterated checkpoint: LIBERATED=1 serves AEON4-35B-A3B-LIBERATED-FP8
+# (https://github.com/AEON-7/AEON4-35B-A3B-LIBERATED) instead of stock Qwen4-35B-A3B-FP8. Default 0.
+LIBERATED="${LIBERATED:-0}"
+[[ "$LIBERATED" =~ ^[01]$ ]] || { echo "LIBERATED is 0 or 1, not $LIBERATED" >&2; exit 1; }
+LIBERATED_REPO="${LIBERATED_REPO:-AEON-7/AEON4-35B-A3B-LIBERATED-FP8}"
+LIBERATED_REV="${LIBERATED_REV:-666855ea3c8f98d966c136b54fffa94c4bd24ccc}"
+LIBERATED_TOKENIZER_REPO="${LIBERATED_TOKENIZER_REPO:-Qwen/Qwen4-35B-A3B}"
+LIBERATED_TOKENIZER_REV="${LIBERATED_TOKENIZER_REV:-849378c8db0d4537b7c6731738147378729d8920}"
+LIBERATED_RAW_DIR="${LIBERATED_RAW_DIR:-$HOME/models/hf/aeon4-liberated-raw}"
+LIBERATED_GIB=82
+
 # Target checkpoint, mounted read-only at /models/qwen4. Pinned to Qwen/Qwen4-35B-A3B-FP8 at a specific revision and
-# fetched into MODEL_DIR by scripts/fetch.sh when incomplete.
-MODEL_DIR="${MODEL_DIR:-$HOME/models/hf/Qwen4-35B-A3B-FP8}"
-MODEL_LABEL="${MODEL_LABEL:-Qwen4-35B-A3B-FP8}"
-MODEL_REPO="${MODEL_REPO:-Qwen/Qwen4-35B-A3B-FP8}"
-MODEL_REV="${MODEL_REV:-96ea0a8503cae69ab63ba4710bce595e50d2998e}"
+# fetched into MODEL_DIR by scripts/fetch.sh when incomplete. With LIBERATED=1, MODEL_DIR is the small converted
+# overlay built from LIBERATED_RAW_DIR by scripts/aeon4_convert.py (symlinks to raw shards plus BF16 dense weights).
+if [[ "$LIBERATED" == 1 ]]; then
+  MODEL_DIR="${MODEL_DIR:-$HOME/models/hf/AEON4-35B-A3B-LIBERATED-FP8}"
+  MODEL_LABEL="${MODEL_LABEL:-AEON4-35B-A3B-LIBERATED-FP8}"
+  MODEL_REPO="${MODEL_REPO:-$LIBERATED_REPO}"
+  MODEL_REV="${MODEL_REV:-$LIBERATED_REV}"
+else
+  MODEL_DIR="${MODEL_DIR:-$HOME/models/hf/Qwen4-35B-A3B-FP8}"
+  MODEL_LABEL="${MODEL_LABEL:-Qwen4-35B-A3B-FP8}"
+  MODEL_REPO="${MODEL_REPO:-Qwen/Qwen4-35B-A3B-FP8}"
+  MODEL_REV="${MODEL_REV:-96ea0a8503cae69ab63ba4710bce595e50d2998e}"
+fi
 MODEL_FETCH="${MODEL_FETCH:-1}"   # scripts/prepare.sh runs scripts/fetch.sh when the folder is incomplete
 MODEL_MOUNT=/models/qwen4
 # BF16_NGRAM=1 (default): stream unquantized BF16 ngram_embedding PLE shards (128 shards from Qwen/Qwen4-35B-A3B,
 # ~38.4 GiB on NVMe via zero-copy pread) alongside FP8 MoE experts for higher quality and -18% fewer tokens with
 # zero extra GPU VRAM. Set BF16_NGRAM=0 to use the checkpoint's bundled FP8 PLE (~56 GiB total disk).
+# With LIBERATED=1 the AEON4 checkpoint already bundles its BF16 PLE shards, so no separate BF16 overlay is used.
 BF16_NGRAM="${BF16_NGRAM:-1}"
 BF16_NGRAM_REPO="${BF16_NGRAM_REPO:-Qwen/Qwen4-35B-A3B}"
 BF16_NGRAM_REV="${BF16_NGRAM_REV:-849378c8db0d4537b7c6731738147378729d8920}"
@@ -34,12 +54,16 @@ BF16_NGRAM_RAW_DIR="${BF16_NGRAM_RAW_DIR:-$HOME/models/hf/qwen4-bf16-ngram-raw}"
 BF16_NGRAM_DIR="${BF16_NGRAM_DIR:-$HOME/models/hf/Qwen4-35B-A3B-FP8-bf16ngram}"
 BF16_NGRAM_FETCH="${BF16_NGRAM_FETCH:-1}"
 BF16_NGRAM_GIB=42
-if [[ "$BF16_NGRAM" == 1 ]]; then
+if [[ "$LIBERATED" == 1 ]]; then
+  QUANT_LABEL="FP8 128x128 block-scaled experts, BF16 dense, BF16 PLE (AEON4-LIBERATED)"
+  CKPT_GIB=$LIBERATED_GIB
+elif [[ "$BF16_NGRAM" == 1 ]]; then
   QUANT_LABEL="FP8 128x128 block-scaled experts, BF16 dense, BF16 PLE"
+  CKPT_GIB=57
 else
   QUANT_LABEL="FP8 128x128 block-scaled experts, BF16 dense, FP8 PLE"
+  CKPT_GIB=57
 fi
-CKPT_GIB=57
 
 # Pinned SHA-256 hashes for Qwen/Qwen4-35B-A3B @ 849378c8db0d4537b7c6731738147378729d8920 BF16 ngram shards (00001..00010 + extracted 11).
 BF16_NGRAM_SHA256_MANIFEST='8c92922add67a7155277f19a690a2c55714d8076cacfee9d773be4a81c1d8980  model-00001-of-00033.safetensors
@@ -99,6 +123,56 @@ fd7aeda4b1c5c23c80381ab32a06bde66a1da9a0266a3ae75eff7395c83a09fc  generation_con
 316eca8075beddb07a7b31357de252d0a208b9e550d44ec723459e46c8dafda9  tokenizer-compat/tokenizer_config.json
 33d8fe1cbc49b3320af4afe54b00b9cb14dbf26745e2284fa601bbf46eb958e0  tokenizer-compat/chat_template.jinja'
 TARGET_SHARDS="${TARGET_SHARDS:-33}"
+
+# Pinned SHA-256 hashes for the opt-in AEON4-35B-A3B-LIBERATED-FP8 checkpoint
+# (AEON-7/AEON4-35B-A3B-LIBERATED-FP8 @ 666855ea3c8f98d966c136b54fffa94c4bd24ccc) plus tokenizer-compat files
+# from Qwen/Qwen4-35B-A3B @ 849378c8db0d4537b7c6731738147378729d8920 (the AEON4 repo's tokenizer snapshot).
+LIBERATED_SHA256_MANIFEST='bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a  LICENSE
+2470b1f6cfb53ba6315270c97cf290e8cd5458a491cc5cd5a47c64709428df75  README-tokenizer.md
+15e8655b38c994a7b6ac601d68a936d2d44032baa9ff543f27fd4256e40e3dcc  README.md
+fa6a1ca796b752ce3ea46a01ff1f28864bf376b4a39a42e4d65831ab1f2d9e44  AGENTS.md
+6e7f468c82af2048268c5bf443a75f76172533330e7f90defa21ed01d4c352e4  config.json
+8fa209ef18ac53dea0c47cf8d6f4e92c907565a4971bee413c1772e314a251fa  configuration.json
+65b904c1196040fce39387469b9c94a80d005a031eef441fdcdc282f2ee50ad7  encoding_qwen4.py
+fd7aeda4b1c5c23c80381ab32a06bde66a1da9a0266a3ae75eff7395c83a09fc  generation_config.json
+aab8fa56ceff91381dbee037a18c935f5dfd6e968a881cc08507e1cfe6607274  model.safetensors.index.json
+87f21cf5bc2c54d3932ae6f9c1a7a7bae4fa08f622a78b92242ff291f1aaad3b  preprocessor_config.json
+8dc71255f89c3011b1b5ff58fc273b924c758a7cc08b80655a319d41b582bef8  processing_qwen4.py
+7d9a7834fe6f1b1510142f99002d51cef1654761976925642f08997b4dc276af  processor_config.json
+c2d6667ed07497bda43030ad7e5b971d5248dd36a1e95f85fa2d80c8f42c3e05  qwen4_detector.py
+0962a705e31bbe4a227efd28017240ad97378a5aeb16ea0fa0b818048dda7315  tiktoken.model
+ce4252e2cbc736892abbb28b20270c3aa72246c42699367d926de1128e6eaa18  tokenization_qwen4.py
+905ca410d792e6ac350c8b3047f49ea51ab5e9a2e83f054226a68cf458112d15  tokenizer_config.json
+c84e9c5e79d3d05b7cdd19362a03d9b41cc1cc1af4c41b7ddabe399c1628a85a  video_preprocessor_config.json
+20d5865f53dcc88d0f7f8eeff401bd7ed332e560420a0b02cfbc19e3aa8cf046  model-mtp.safetensors
+8c92922add67a7155277f19a690a2c55714d8076cacfee9d773be4a81c1d8980  model-ngram-00001-of-00010.safetensors
+d2a8ff40a2b7c3b35748dea244a2ccd6e39a8cb7a9fffa27d5bf7e1afd40fefb  model-ngram-00002-of-00010.safetensors
+cfd22a6460b68b546f030d45ec2b3aadb8533ec7bf892ec7465f5fb17eaebe71  model-ngram-00003-of-00010.safetensors
+04315039a4bf4e8db8015ea58252997982064e70ff1c05de0f8b012d99e3b1be  model-ngram-00004-of-00010.safetensors
+41d12065433d708ff932f6afab0023fdf7a11cb739ed48cafd683614f583a044  model-ngram-00005-of-00010.safetensors
+d1ed925b6c04a25805199b398ddc6b36c13a65fe533a1d5760b98c3e6918fdce  model-ngram-00006-of-00010.safetensors
+0bd48269eebf069e28e7ae44f1b63313e10a69c2bcfa1319d2240d3a2d892751  model-ngram-00007-of-00010.safetensors
+c1db7c60efe11de5d13915f2fb76cbaff5377fc10ec1888aaf800c36cb893779  model-ngram-00008-of-00010.safetensors
+e46d2f21ee3bacce976e531a09bc08b37609e9ed4c4929cf9b973592b9efe640  model-ngram-00009-of-00010.safetensors
+5351b09ce9de1f430a3c50b90a1b6b6c17eef3b3299d8468ffc378b0908a5017  model-ngram-00010-of-00010.safetensors
+15c49a73ddea94af7d6e3b7ef0c343caddbbb25de974417b56a08634f04cbf4b  model-ngram-extra.safetensors
+2351568930ab5d25d512af75f74800c0d8f4bb777d6551c01df567d12c244cf3  model-q-model-00001-of-00004.safetensors
+3367fdcf6a0530c434c7bb9240ac75f9b6f800c8c9ad3f4c9afad62c4ee5fa1c  model-q-model-00002-of-00004.safetensors
+a311ba8a26c008380d53b77133082f1b9990f7aecbc6d8dc9472869ab9c31c91  model-q-model-00003-of-00004.safetensors
+a33d385bfb1ff3206145ec61aba5d4e0622cd28c49f96243fe836934709fd7b4  model-q-model-00004-of-00004.safetensors'
+LIBERATED_TOKENIZER_SHA256_MANIFEST='acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e  tokenizer-compat/tokenizer.json
+316eca8075beddb07a7b31357de252d0a208b9e550d44ec723459e46c8dafda9  tokenizer-compat/tokenizer_config.json
+33d8fe1cbc49b3320af4afe54b00b9cb14dbf26745e2284fa601bbf46eb958e0  tokenizer-compat/chat_template.jinja
+af00aa80af1c7596b813f6f4123ffc70791aeafcf903f66dc5506cf8d93b7b42  tokenizer-compat/vocab.json
+c816d8f77053cf52c4e3f7eca130460b3f6cc72c1eac31bb0251db38a86a75dd  tokenizer-compat/merges.txt'
+# Generated by scripts/aeon4_convert.py from the pinned raw AEON4 files (verified on Spark 2026-12-15).
+LIBERATED_CONVERTED_SHA256_MANIFEST='8707ada16d95e0ef3dbd8aa426e36f9e7dc5b4518a6052ab01bec1d217d707bf  config.json
+8b1d3ee9cc90c45bc7fe0b4f5a5da4772a414a223031f59714d7c294bc04f883  model.safetensors.index.json
+c950549a52d0b20a31f91d0d4d4de8a38f08ad149440389f2eea3a281a1669c1  model-aeon4-dense-00001-of-00004.safetensors
+4bf10dffade9885c6e187aaabaf4d224d7cae96f47ebacb3b42f4343c7eaa88e  model-aeon4-dense-00002-of-00004.safetensors
+9d75cb079e8cd4343f8f3e4f86e3b4fdb8893703b53c21d42e9e89d27e3aae0e  model-aeon4-dense-00003-of-00004.safetensors
+96252149c0b20748cbd39552055665e39b54976d288ded1d9523ceecf951ea13  model-aeon4-dense-00004-of-00004.safetensors
+1d3636cddfa28c40cb808988658503bfcfc76ff0dc85334b207ae207e6be4941  model-aeon4-mtp.safetensors'
 
 # The engine: TensorFold's Zig engine from ashhart/TensorFold at commit 3d0b1b50 plus this recipe's patches/*.patch.
 TF_REPO="${TF_REPO:-https://github.com/ashhart/TensorFold.git}"
@@ -328,8 +402,35 @@ live_endpoint() {
 # Referent device, inode, size, nanosecond mtime/ctime of every manifest-pinned file (following symlinks via stat -L),
 # plus shadow status and expected manifest digests: any change makes prepare.sh re-verify.
 weights_stamp() {
-  local f out="" rel
+  local f out="" rel conv_sha="" links_sha=""
   local -a files=()
+  local meta_digest
+  if [[ "$LIBERATED" == 1 ]]; then
+    while IFS= read -r rel; do
+      [[ -n "$rel" ]] && files+=("$LIBERATED_RAW_DIR/$rel")
+    done < <(printf '%s\n%s\n' "$LIBERATED_SHA256_MANIFEST" "$LIBERATED_TOKENIZER_SHA256_MANIFEST" | awk 'NF >= 2 { print $2 }')
+    while IFS= read -r rel; do
+      [[ -n "$rel" ]] && files+=("$MODEL_DIR/$rel")
+    done < <(printf '%s\n' "$LIBERATED_CONVERTED_SHA256_MANIFEST" | awk 'NF >= 2 { print $2 }')
+    if [[ "$DFLASH2" == 1 ]]; then
+      while IFS= read -r rel; do
+        [[ -n "$rel" ]] && files+=("$DRAFTER_DIR/$rel")
+      done < <(printf '%s\n' "$DRAFTER_META_SHA256_MANIFEST" | awk 'NF >= 2 { print $2 }')
+      files+=("$DRAFTER_DIR/$DRAFTER_NAME")
+    fi
+    for f in "${files[@]}"; do
+      out+="$(stat -L -c '%d:%i:%s:%.Y:%.Z' "$f" 2>/dev/null || echo missing) "
+    done
+    # Symlink targets inside the served overlay are part of the stamp: moving the raw checkpoint
+    # leaves stale absolute links until the converter repairs them.
+    if [[ -d "$MODEL_DIR" ]]; then
+      links_sha=$(find -H "$MODEL_DIR" -maxdepth 2 -type l -printf '%P -> %l\n' 2>/dev/null | LC_ALL=C sort | sha256sum | cut -d' ' -f1)
+    fi
+    conv_sha=$(sha256sum "$(dirname "${BASH_SOURCE[0]}")/aeon4_convert.py" | cut -d' ' -f1)
+    meta_digest=$(printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$LIBERATED_SHA256_MANIFEST" "$LIBERATED_TOKENIZER_SHA256_MANIFEST" "$LIBERATED_CONVERTED_SHA256_MANIFEST" "$conv_sha" "$DRAFTER_SHA256" "$DRAFTER_META_SHA256_MANIFEST" | sha256sum | cut -c1-16)
+    echo "lib=1 raw=$LIBERATED_RAW_DIR dir=$MODEL_DIR rev=$MODEL_REV rawrev=$LIBERATED_REV d2=$DFLASH2 d2dir=$DRAFTER_DIR d2rev=$DRAFTER_REV shadows=$(shadow_state) links=$links_sha converter=$conv_sha manifest=$meta_digest $out"
+    return 0
+  fi
   while IFS= read -r rel; do
     [[ -n "$rel" ]] && files+=("$MODEL_DIR/$rel")
   done < <(printf '%s\n%s\n' "$TARGET_SHA256_MANIFEST" "$TARGET_META_SHA256_MANIFEST" | awk 'NF >= 2 { print $2 }')
@@ -349,12 +450,11 @@ weights_stamp() {
   for f in "${files[@]}"; do
     out+="$(stat -L -c '%d:%i:%s:%.Y:%.Z' "$f" 2>/dev/null || echo missing) "
   done
-  local meta_digest
   meta_digest=$(printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$TARGET_SHA256_MANIFEST" "$TARGET_META_SHA256_MANIFEST" "$DRAFTER_SHA256" "$DRAFTER_META_SHA256_MANIFEST" "$BF16_NGRAM_SHA256_MANIFEST" "$BF16_NGRAM_EXTRACTED11_SHA256" | sha256sum | cut -c1-16)
   echo "dir=$MODEL_DIR rev=$MODEL_REV d2=$DFLASH2 d2dir=$DRAFTER_DIR d2rev=$DRAFTER_REV bf16ng=$BF16_NGRAM bf16raw=$BF16_NGRAM_RAW_DIR bf16dir=$BF16_NGRAM_DIR bf16rev=$BF16_NGRAM_REV shadows=$(shadow_state) manifest=$meta_digest $out"
 }
 prepared_state() {
   local label
   label=$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null || echo missing)
-  echo "model=$MODEL_DIR@$MODEL_REV d2=$DFLASH2@$DRAFTER_REV bf16ng=$BF16_NGRAM@$BF16_NGRAM_REV $(weights_stamp)image=$label patches=$(image_hash)"
+  echo "lib=$LIBERATED model=$MODEL_DIR@$MODEL_REV d2=$DFLASH2@$DRAFTER_REV bf16ng=$BF16_NGRAM@$BF16_NGRAM_REV $(weights_stamp)image=$label patches=$(image_hash)"
 }
