@@ -24,14 +24,15 @@ class Presets(unittest.TestCase):
         docker.write_text('#!/bin/sh\ncase "$*" in *tf.patches*) echo 0123456789ab;; *) exit 1;; esac\n')
         docker.chmod(0o755)
 
-    def launch(self, **settings):
+    def launch(self, *args, **settings):
         env = dict(PATH=f"{self.root}:{os.environ['PATH']}", HOME=str(self.root),
                    DRY_RUN="1", PREPARE="0", **settings)
-        run = subprocess.run(["bash", "start.sh"], cwd=self.root, env=env,
+        run = subprocess.run(["bash", "start.sh", *args], cwd=self.root, env=env,
                              capture_output=True, text=True, timeout=30)
         self.assertEqual(run.returncode, 0, run.stderr)
         cmd = shlex.split(run.stdout.split("[dry-run]\n")[-1])
         self.assertEqual(cmd[:2], ["docker", "run"])
+        self.launch_log = run.stdout + run.stderr
         return cmd
 
     def test_coding_matches_explicit_benchmark_settings(self):
@@ -74,10 +75,72 @@ class Presets(unittest.TestCase):
         self.assertNotIn("--reasoning-effort", cmd)
         self.assertEqual(cmd[cmd.index("--prompt-cache-gib") + 1], "24")
         for override, flag in [({"DRAFTER": "dflash2"}, "--drafter"), ({"DRAFTS": "0"}, "--no-drafts")]:
-            cmd = self.launch(**override)
+            cmd = self.launch(QWEN4_PREFILL_MTP_LEAN="1", **override)
             self.assertIn(flag, cmd)
             self.assertNotIn("TF_FLASHNEXT_PREFILL_MTP_LEAN=1", cmd)
             self.assertNotIn("TF_FLASHNEXT_DRAFTS=4", cmd)
+
+    def test_lean_prefill_alias(self):
+        alias = "QWEN4_PREFILL_MTP_LEAN"
+        native = "TF_FLASHNEXT_PREFILL_MTP_LEAN"
+        for file_settings, shell_settings, expected in [
+            ("", {alias: "1"}, "1"),
+            ("PRESET=coding", {alias: "0"}, "0"),
+            (f"PRESET=coding\n{native}=0", {}, "0"),
+            (f"{alias}=0", {native: "1"}, "1"),
+            (f"{native}=0", {alias: "1"}, "1"),
+            (f"{native}=1\n{alias}=0", {}, "0"),
+            (f"{alias}=0\n{native}=1", {}, "0"),
+            ("", {native: "1", alias: "0"}, "0"),
+        ]:
+            with self.subTest(file=file_settings, shell=shell_settings):
+                (self.root / ".env").write_text(file_settings + "\n")
+                cmd = self.launch(**shell_settings)
+                self.assertEqual([a for a in cmd if a.startswith((alias + "=", native + "="))],
+                                 [f"{native}={expected}"])
+
+    def test_invalid_lean_prefill_only_blocks_mtp_launch(self):
+        shutil.copy(ROOT / "stop.sh", self.root)
+        (self.root / ".env").write_text("QWEN4_PREFILL_MTP_LEAN=2\n")
+        env = dict(PATH=f"{self.root}:{os.environ['PATH']}", HOME=str(self.root), DRY_RUN="1")
+        run = subprocess.run(["bash", "start.sh"], cwd=self.root, env=env,
+                             capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("QWEN4_PREFILL_MTP_LEAN is 0 or 1", run.stderr)
+        self.assertIn("--no-drafts", self.launch("--no-drafts"))
+        (self.root / "docker").write_text('#!/bin/sh\n[ "$1" = ps ]\n')
+        stop = subprocess.run(["bash", "stop.sh"], cwd=self.root, env=env,
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(stop.returncode, 0, stop.stderr)
+        self.assertIn("nothing to stop", stop.stdout + stop.stderr)
+
+    def test_quick_start_settings(self):
+        shutil.copy(ROOT / ".env.example", self.root / ".env")
+        cmd = self.launch()
+        for flag, value in (("--host", "127.0.0.1"), ("--port", "8888"), ("--context", "524288"),
+                            ("--parallel", "4"), ("--prompt-cache-gib", "36")):
+            self.assertEqual(cmd[cmd.index(flag) + 1], value)
+        self.assertIn("TF_FLASHNEXT_DRAFTS=4", cmd)
+        self.assertNotIn("TF_FLASHNEXT_PREFILL_MTP_LEAN=1", cmd)
+
+    def test_cli_draft_selection(self):
+        for preset in ("default", "coding"):
+            for args, label in ((("--no-drafts",), "off"), (("--drafter", "/models/other"), "external"),
+                                (("--drafter=/models/other",), "external")):
+                with self.subTest(preset=preset, args=args):
+                    cmd = self.launch(*args, PRESET=preset, QWEN4_PREFILL_MTP_LEAN="1")
+                    self.assertEqual(cmd[-len(args):], list(args))
+                    self.assertIn("drafts " + label, self.launch_log)
+                    self.assertFalse(any(arg.startswith(("TF_FLASHNEXT_PREFILL_MTP_LEAN=", "TF_FLASHNEXT_DRAFTS=",
+                                                         "TF_FLASHNEXT_DRAFTS_GREEDY=")) for arg in cmd))
+
+    def test_external_drafter_uses_dflash2_memory_estimate(self):
+        # Force a dry-run memory diagnostic regardless of the host's RAM size.
+        for args, env in ((("--drafter", "/models/other"), {}), ((), {"DRAFTER": "dflash2"})):
+            with self.subTest(args=args):
+                self.launch(*args, MEM_FLOOR_GIB="99999", **env)
+                # 39 GiB weights + 4 * 7 GiB FP8 KV + 2 GiB scratch + the forced floor.
+                self.assertIn("need ~100068 GiB", self.launch_log)
 
     def test_liberated_is_opt_in(self):
         def served_name(cmd):

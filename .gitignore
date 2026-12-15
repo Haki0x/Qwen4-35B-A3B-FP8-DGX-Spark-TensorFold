@@ -21,3 +21,5 @@ __pycache__/
 !CHANGELOG.md
 !CONTRIBUTING.md
 !docs/OPTIMIZATION_LOG.md
+!docs/CONFIGURATION.md
+!docs/BENCHMARKS.md

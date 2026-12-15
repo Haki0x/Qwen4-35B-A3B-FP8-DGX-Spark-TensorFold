@@ -11,6 +11,7 @@
 #   PRESET=coding ./start.sh restart   # 512K x 4, 12 GiB prompt cache, auto reasoning and lean MTP prefill
 #   PRESET=1m-3x ./start.sh restart    # 1M x 3 + 12 GiB prompt cache (full 1M window + 1207 MTP safe with RESERVE=8)
 #   PRESET=1m-2x ./start.sh restart    # 1M x 2 + 36 GiB prompt cache (full 1M window + 36 GiB cache for 1-2 sessions)
+#   PRESET=coding QWEN4_PREFILL_MTP_LEAN=0 ./start.sh restart  # coding with regular MTP prefill
 #   THINKING_GOVERNOR=auto ./start.sh restart  # Smart 8K elastic governor (effort=auto 8K/16K/24K, soft landing, answer_temp=0.0)
 #   THINKING_GOVERNOR=1 ./start.sh restart     # Fixed 8192 Pareto governor (B=8192, R=4096, loop-guard, tool-think-close)
 #   DRAFTER=dflash2 ./start.sh restart         # opt-in RadixArk DFlash2 fallback drafter (pair with SUFFIX_SPEC=1 for edits)
@@ -25,7 +26,8 @@
 # Settings, from the environment or ./.env (scripts/config.sh):
 #   serving  PRESET (default | 512k | coding | 1m-3x | 1m-2x), CONTEXT, PARALLEL, MAX_TOKENS, THINKING,
 #            THINKING_GOVERNOR (0 | 1 | auto), REASONING_EFFORT, THINKING_BUDGET, THINKING_RESERVE, LOOP_GUARD,
-#            TOOL_THINK_CLOSE, PROMPT_CACHE_GIB, DRAFTS, DRAFTER (mtp | dflash2), SUFFIX_SPEC, KV_DTYPE, BF16_NGRAM,
+#            TOOL_THINK_CLOSE, PROMPT_CACHE_GIB, DRAFTS, DRAFTER (mtp | dflash2), SUFFIX_SPEC,
+#            QWEN4_PREFILL_MTP_LEAN (0 | 1), KV_DTYPE, BF16_NGRAM,
 #            LIBERATED (0 | 1), VISION, VISION_URLS, VISION_MAX_IMAGES, VISION_IMAGE_TOKENS,
 #            TEMPERATURE, TOP_P, TOP_K, SERVED_NAME, HOST, PORT
 #   files    MODEL_DIR, LIBERATED_RAW_DIR, BF16_NGRAM_RAW_DIR, BF16_NGRAM_DIR, DRAFTER_DIR, KERNEL_CACHE, STATE_DIR
@@ -106,14 +108,28 @@ EFF_PAR=$(arg_value --parallel)
 EFF_KV=$(arg_value --kv-cache)
 EFF_CACHE=$(arg_value --prompt-cache-gib)
 EFF_D2=$DFLASH2; EFF_MTP=$MTP
-if has_flag --no-drafts; then EFF_D2=0; EFF_MTP=0; fi
+if has_flag --no-drafts; then
+  EFF_D2=0; EFF_MTP=0
+elif [[ "$EFF_MTP" == 1 && -n "$(arg_value --drafter)" ]]; then
+  # Use the external DFlash2 weight and KV estimate for the memory check.
+  EFF_MTP=0; EFF_D2=1
+fi
+# Command-line overrides arrive after config.sh has exported the embedded drafter defaults.
+if [[ "$EFF_MTP" == 0 ]]; then
+  unset TF_FLASHNEXT_PREFILL_MTP_LEAN
+  if [[ "$MTP" == 1 ]]; then unset TF_FLASHNEXT_DRAFTS TF_FLASHNEXT_DRAFTS_GREEDY; fi
+else
+  [[ "${TF_FLASHNEXT_PREFILL_MTP_LEAN:-0}" =~ ^[01]$ ]] || die "QWEN4_PREFILL_MTP_LEAN is 0 or 1"
+fi
 EFF_DRAFTS_LABEL=off
 if [[ "$EFF_MTP" == 1 ]]; then
   EFF_DRAFTS_LABEL="MTP (${TF_FLASHNEXT_DRAFTS:-4})"
   [[ "${TF_FLASHNEXT_PREFILL_MTP_LEAN:-0}" == 1 ]] && EFF_DRAFTS_LABEL+=" + lean prefill"
 elif [[ "$EFF_D2" == 1 ]]; then
-  EFF_DRAFTS_LABEL="DFlash2"
+  if [[ "$DFLASH2" == 1 ]]; then EFF_DRAFTS_LABEL="DFlash2"; else EFF_DRAFTS_LABEL="external"; fi
 fi
+# What loading takes of MemAvailable (measured on Spark: ~38 GiB with embedded MTP, ~39 GiB with DFlash2; PLE via pread).
+if [[ "$EFF_D2" == 1 ]]; then WEIGHTS_GIB="${WEIGHTS_GIB:-39}"; else WEIGHTS_GIB="${WEIGHTS_GIB:-38}"; fi
 [[ "$SUFFIX_SPEC" == 1 && "$EFF_DRAFTS_LABEL" != off ]] && EFF_DRAFTS_LABEL+=" + suffix"
 EFF_REFFORT=$(arg_value --reasoning-effort)
 EFF_TBUDGET=$(arg_value --thinking-budget)

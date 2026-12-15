@@ -2,6 +2,10 @@
 #   1. the environment: `PORT=9000 ./start.sh`, `PREPARE=1 ./start.sh restart`
 #   2. ./.env (KEY=value lines, read, never run)
 # Settings marked PROVISIONAL follow the engine build in patches/ and change when measured on Spark.
+# A native shell setting outranks a Qwen4 alias in .env. Within either source, the alias wins.
+if [[ -v TF_FLASHNEXT_PREFILL_MTP_LEAN && ! -v QWEN4_PREFILL_MTP_LEAN ]]; then
+  QWEN4_PREFILL_MTP_LEAN=$TF_FLASHNEXT_PREFILL_MTP_LEAN
+fi
 if [[ -f .env ]]; then
   while IFS= read -r _line || [[ -n "$_line" ]]; do
     [[ "$_line" =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || continue
@@ -249,7 +253,9 @@ DFLASH2=0; [[ "$DRAFTS" == 1 && "$DRAFTER" == dflash2 ]] && DFLASH2=1
 if [[ "$MTP" == 1 ]]; then
   export TF_FLASHNEXT_DRAFTS="${TF_FLASHNEXT_DRAFTS:-4}"
   export TF_FLASHNEXT_DRAFTS_GREEDY="${TF_FLASHNEXT_DRAFTS_GREEDY:-4}"
-  if [[ "$PRESET" == coding ]]; then
+  if [[ -n "${QWEN4_PREFILL_MTP_LEAN:-}" ]]; then
+    export TF_FLASHNEXT_PREFILL_MTP_LEAN="$QWEN4_PREFILL_MTP_LEAN"
+  elif [[ "$PRESET" == coding ]]; then
     export TF_FLASHNEXT_PREFILL_MTP_LEAN="${TF_FLASHNEXT_PREFILL_MTP_LEAN:-1}"
   fi
 fi
@@ -260,8 +266,6 @@ if [[ "$SUFFIX_SPEC" == 1 ]]; then
   export TF_QWEN4_SUFFIX_SPEC="${TF_QWEN4_SUFFIX_SPEC:-1}"
 fi
 
-# What loading takes of MemAvailable (measured on Spark: ~38 GiB with embedded MTP, ~39 GiB with DFlash2; PLE via pread).
-if [[ "$DFLASH2" == 1 ]]; then WEIGHTS_GIB="${WEIGHTS_GIB:-39}"; else WEIGHTS_GIB="${WEIGHTS_GIB:-38}"; fi
 drafts_label() {
   if [[ "$DRAFTS" != 1 ]]; then echo off
   elif [[ "$DRAFTER" == mtp ]]; then echo "MTP (1207, drafts=${TF_FLASHNEXT_DRAFTS:-4})"

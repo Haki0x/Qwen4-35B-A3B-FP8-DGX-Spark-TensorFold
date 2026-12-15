@@ -8,13 +8,23 @@ and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-15
+
+### Getting started
+
+Follow the [four-command setup](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/tree/v1.6.0#quick-start) on a DGX Spark. The sample `.env` binds the API to localhost. Existing installs keep their settings.
+
 ### Added
 
-- **Opt-in `LIBERATED=1` for [AEON4-35B-A3B-LIBERATED-FP8](https://huggingface.co/AEON-7/AEON4-35B-A3B-LIBERATED-FP8):** Serves the abliterated checkpoint authored by [AEON-7](https://github.com/AEON-7) (`AEON-7/AEON4-35B-A3B-LIBERATED`) while keeping stock `Qwen/Qwen4-35B-A3B-FP8` as the default (`LIBERATED=0`). `scripts/fetch.sh` downloads the pinned AEON4 snapshot and tokenizer-compat files; `scripts/aeon4_convert.py` dequantizes its per-channel FP8 dense projections to BF16, repacks its fused BF16 MTP experts as 128×128 block-FP8, and builds a converted overlay over the unchanged block-FP8 routed experts and BF16 PLE shards; `scripts/prepare.sh` verifies pinned SHA-256 hashes for both raw and converted files. `start.sh` mounts the raw and converted directories together when `LIBERATED=1`. Measured once on Spark (final image `sha256:a21182ff…`, `patches=3323f51f9188`, `PRESET=coding`, 2 h 9 min): Tool Eval 86/100 (5 safety warnings), SixCat 65.83%, Chronos 76/100 (4 integrity violations, 1 truncation, median decode 37.4 tok/s), Local Coding 36/38 assertions (4/6 tasks), exact pre/post PASS, zero CUDA/illegal-address/OOM/fatal lines; stock Qwen4 stays the default.
+- `PRESET=coding` combines four 512K slots, a 12 GiB prompt cache cap, adaptive reasoning and lean MTP prefill.
+- `QWEN4_PREFILL_MTP_LEAN=0|1` controls prompt processing for the built-in drafter. The original TensorFold name still works.
+- `LIBERATED=1` loads the optional [AEON4 Liberated FP8 checkpoint](https://huggingface.co/AEON-7/AEON4-35B-A3B-LIBERATED-FP8) authored by [AEON-7](https://github.com/AEON-7). Stock Qwen4 remains the default.
+- [Preset comparison tools and benchmark results](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/blob/v1.6.0/docs/BENCHMARKS.md) cover prompt processing, generation and output checks.
 
 ### Fixed
 
-- **`patches/0023-flashnext-window-graph-destroy-sync-and-keys.patch`:** Candidate fix for `CUDA_ERROR_ILLEGAL_ADDRESS` / Xid 31 faults tied to `cuda_window_graph` (issue `#2`). The cache now drains the active CUDA stream, falls back to draining the context and exits if neither proves completion before `cuGraphExecDestroy` on eviction, topology replacement and failed uploads, matching the upstream keyed-graph lifecycle contract. Graph keys include the draft KV format and draft cache/page pointers, the sequence KV format, `hooks.prompt` and the QSA cluster-selection boundary; snapshot-marked passes stay eager instead of being captured. MTP piece runs restore `pp.rows` so eager retries after a failed upload keep the original row count. Host tests cover drain/context fallback ordering, failed drains/uploads, key moves/slots and the retry path. One uninterrupted 1 h 54 min coding-preset session on the final image (`sha256:a21182ff…`, `patches=3323f51f9188`) completed Tool Eval **91/100**, SixCat strict **77.5%**, Chronos **84/100**, Local Coding **31/34**, exact pre/post **PASS**, with zero CUDA/illegal-address/OOM/fatal log lines; no broader soak is claimed. `EXPECTED_PATCHES=23`.
+- The launcher clears embedded MTP settings for `--no-drafts` and external `--drafter` paths. Startup checks and the memory estimate now agree on which drafter is active.
+- Patch `0023` waits for pending CUDA work before destroying a window graph and checks additional cache keys. It addresses [issue #2](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/issues/2). One full coding-preset session per model passed exactness checks without CUDA errors. Longer sessions remain a risk.
 
 ## [1.6.0-rc.2] - 2026-12-14
 
@@ -220,7 +230,8 @@ See the [full experiment log](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Sp
   - Prefix cache reuse: **`99.3%–99.5%`** warm hit rate (`0.22–0.23 s` warm prefill), **`0.0%`** bust control.
   - DFlash2 & concurrent batch parity: **`100%` bit-exact**.
 
-[Unreleased]: https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.6.0-rc.2...HEAD
+[Unreleased]: https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.5.0...v1.6.0
 [1.6.0-rc.2]: https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.6.0-rc.1...v1.6.0-rc.2
 [1.6.0-rc.1]: https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.5.0...v1.6.0-rc.1
 [1.5.0]: https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/compare/v1.4.0...v1.5.0
