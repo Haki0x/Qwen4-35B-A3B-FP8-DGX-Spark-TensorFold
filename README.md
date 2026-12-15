@@ -22,138 +22,115 @@
   <a href="mailto:fortunato.alfonso@proton.me"><img src="https://img.shields.io/badge/Email-fortunato.alfonso%40proton.me-6D4AFF?style=for-the-badge&amp;logo=protonmail&amp;logoColor=white" alt="Email Alfonso Fortunato"></a>
 </p>
 
-Run [Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) on **one NVIDIA DGX Spark**. The OpenAI-compatible API serves four 512K sessions by default, with tool calls, structured output and an optional 1M context.
+<p align="center">
+  <img src=".github/hero.webp" width="100%" alt="Qwen4-35B-A3B-FP8 with TensorFold on a single NVIDIA DGX Spark">
+</p>
 
-The Qwen team authored the model. [Ash Hart](https://github.com/ashhart) and contributors built [TensorFold](https://github.com/ashhart/TensorFold) ([pinned commit](https://github.com/ashhart/TensorFold/commit/3d0b1b5043a04b595c9ec5241af0f731054613df)). [MiaAI-Lab](https://github.com/MiaAI-Lab) authored the [Spark recipes](CREDITS.md#recipe) adapted here. NVIDIA supplies the [build image](https://catalog.ngc.nvidia.com/orgs/nvidia/containers/pytorch). [AEON-7](https://github.com/AEON-7) authored the optional [AEON4 checkpoint](https://huggingface.co/AEON-7/AEON4-35B-A3B-LIBERATED-FP8).
+Serve [**Qwen4-35B-A3B-FP8**](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) on **one DGX Spark** with four 512K sessions, built-in speculative decoding and an optional 1M context.
 
-**Default image** · `tensorfold-qwen4:main-3d0b1b5` builds locally on first launch.
+- **API** · OpenAI-compatible chat, tool calls, structured output and Anthropic Messages at `/v1/messages`.
+- **Engine** · [TensorFold](https://github.com/ashhart/TensorFold) by [Ash Hart](https://github.com/ashhart) and contributors, pinned to [`3d0b1b5`](https://github.com/ashhart/TensorFold/commit/3d0b1b5043a04b595c9ec5241af0f731054613df) with [23 patches](patches/) for GB10.
+- **Models** · The Qwen team authored the default model. [AEON-7](https://github.com/AEON-7) authored the optional [AEON4 Liberated FP8 checkpoint](https://huggingface.co/AEON-7/AEON4-35B-A3B-LIBERATED-FP8).
+- **Recipe** · [MiaAI-Lab](https://github.com/MiaAI-Lab) authored the [Spark recipes](CREDITS.md#recipe) adapted here. NVIDIA supplies the [build image](https://catalog.ngc.nvidia.com/orgs/nvidia/containers/pytorch).
 
-**Results** · [Benchmarks and method](docs/BENCHMARKS.md) · [Context report](docs/context-benchmark.html) · [Release notes](CHANGELOG.md)
-
----
-
-## Quick start
-
-Run these commands on the Spark. You need 128 GB of unified memory, Docker with GPU access, NVIDIA Container Toolkit, Git, curl and Python 3.10+. Allow **100 GiB for weights** and **40 GB for the Docker build**.
-
-1. **Get the recipe**
-
-   ```bash
-   git clone --depth 1 --branch v1.6.0 https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold.git qwen4
-   cd qwen4
-   ```
-
-2. **Set up the environment**
-
-   ```bash
-   cp -n .env.example .env
-   ```
-
-   The example keeps the API on `127.0.0.1`. To use it from your laptop, [open an SSH tunnel](docs/CONFIGURATION.md#connect-from-another-machine).
-
-3. **Start**
-
-   ```bash
-   ./start.sh
-   ```
-
-   The launcher builds the image, downloads and verifies the weights, then sends a test request. Wait for **LIVE**. Rerun the command to resume an interrupted download.
-
-4. **Check the model and send a request**
-
-   ```bash
-   curl -fsS http://127.0.0.1:8888/v1/models
-   curl -fsS http://127.0.0.1:8888/v1/chat/completions \
-     -H 'Content-Type: application/json' \
-     -d '{"model":"Qwen4-35B-A3B-FP8","messages":[{"role":"user","content":"Write a Python binary search."}],"chat_template_kwargs":{"enable_thinking":false}}'
-   ```
+[Quick start](#quick-start) · [Settings](#main-settings) · [Presets](#presets) · [Benchmarks](docs/BENCHMARKS.md) · [Releases](CHANGELOG.md)
 
 ---
 
-## Default profile
+## Requirements
 
-| Setting | Default |
-| --- | --- |
-| API | `http://127.0.0.1:8888/v1` with the example file |
-| Model ID | `Qwen4-35B-A3B-FP8` |
-| Context | 524,288 tokens per slot, including the reply |
-| Concurrency | 4 requests at once |
-| Memory | FP8 KV, up to 36 GiB of prompt cache, 8 GiB reserved for the OS |
-| Speculative decoding | Built-in MTP proposes 4 tokens per step |
-| Output | Thinking on, up to 32,768 tokens per reply by default |
+- **Hardware** · ARM64 GB10 with 128 GB of unified memory.
+- **Software** · Docker with GPU access, NVIDIA Container Toolkit, Git, curl and Python 3.10+.
+- **Disk** · Allow 100 GiB for stock weights and BF16 embeddings, plus 40 GB for a local Docker build.
+
+---
+
+## Quick Start
+
+Run on the Spark. The first launch builds the image, downloads and verifies the weights, then sends a test request. Wait for **LIVE**.
+
+```bash
+git clone --depth 1 --branch v1.6.0 https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold.git qwen4
+cd qwen4
+cp -n .env.example .env
+./start.sh
+```
+
+The example binds to localhost. [Connect from another machine](docs/CONFIGURATION.md#connect-from-another-machine) with an SSH tunnel.
+
+```bash
+curl -fsS http://127.0.0.1:8888/v1/models
+curl -fsS http://127.0.0.1:8888/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"Qwen4-35B-A3B-FP8","messages":[{"role":"user","content":"Write a Python binary search."}],"chat_template_kwargs":{"enable_thinking":false}}'
+```
+
+Choose one command below. Wait for active requests to finish before restarting or stopping.
+
+```bash
+docker logs -f qwen4-35b-a3b-tf    # Follow startup
+PRESET=coding ./start.sh restart    # Try the coding preset
+./start.sh restart                  # Apply .env
+./stop.sh                           # Keep the downloaded weights
+```
+
+---
+
+## Main Settings
+
+Copy [`.env.example`](.env.example) to `.env` for persistent settings. Shell values override the file for one launch. Explicit settings override preset defaults.
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| **`PRESET`** | `default` | Choose a [context and cache profile](#presets). |
+| **`LIBERATED`** | `0` | Set `1` for [AEON4 Liberated](docs/CONFIGURATION.md#aeon4-liberated). Install NumPy, allow 82 GiB and leave `MODEL_DIR` unset when switching. |
+| `BF16_NGRAM` | `1` | Set `0` before the first stock download to save 38.4 GiB with FP8 embeddings. |
+| `CONTEXT` | `524288` | Tokens per slot, including the reply. Maximum 1,048,576. |
+| `PARALLEL` | `4` | Concurrent requests. Reduce this to free memory. |
+| `KV_DTYPE` | `fp8` | Use `bf16` with fewer slots if needed. |
+| `PROMPT_CACHE_GIB` | `36` | Cap for reusable prompt prefixes. Actual capacity depends on free memory. |
+| `DRAFTS`, `DRAFTER` | `1`, `mtp` | Built-in MTP proposes four tokens per step. Set `DRAFTS=0` to disable it or `DRAFTER=dflash2` for a separate drafter. |
+| `QWEN4_PREFILL_MTP_LEAN` | `0` | The coding preset sets `1` with MTP to skip work during prompt processing. |
+| `THINKING`, `THINKING_GOVERNOR` | `1`, `0` | `THINKING=0` gives direct answers. The coding preset uses `auto` for an 8K, 16K or 24K thinking budget. |
+| `MAX_TOKENS` | `32768` | Default reply limit, including thinking. |
+| `HOST`, `PORT` | `0.0.0.0`, `8888` | The example sets `HOST=127.0.0.1` for local access. |
 
 ### Presets
 
-| `PRESET` | Context × slots | Cache cap | Best for |
-| --- | --- | --- | --- |
-| **`default`** or `512k` | 512K × 4 | 36 GiB | Returning to long conversations |
-| **`coding`** | 512K × 4 | 12 GiB | Fresh code prompts with lean prefill and adaptive thinking |
-| `1m-2x` | 1M × 2 | 36 GiB | Two long sessions with more prefix reuse |
-| `1m-3x` | 1M × 3 | 12 GiB | Three long sessions at once |
+| Preset | Context per slot | Slots | Cache cap | Use case |
+| --- | ---: | ---: | ---: | --- |
+| `default` or `512k` | 512K | 4 | 36 GiB | Revisiting long conversations |
+| `coding` | 512K | 4 | 12 GiB | Fresh code prompts and adaptive thinking |
+| `1m-2x` | 1M | 2 | 36 GiB | Two long sessions with more prefix reuse |
+| `1m-3x` | 1M | 3 | 12 GiB | Three long sessions at once |
+
+[All settings and examples](docs/CONFIGURATION.md) · [Run the benchmarks](docs/BENCHMARKS.md#checks)
 
 ---
 
-## .env switches
+## Troubleshooting
 
-Edit [`.env`](.env.example) for persistent settings. Shell values override the file for one launch. Wait for active requests to finish before restarting or stopping.
+- **Download interrupted** · Run `./start.sh` again to resume.
+- **Low memory** · Close other GPU workloads and try `PARALLEL=2 ./start.sh`.
+- **Wrong model ID** · Check `/v1/models` after switching checkpoints.
+- **Reply cut off** · Increase `max_tokens` or turn off thinking for that request as in the [chat example](#quick-start).
 
-```bash
-PRESET=coding ./start.sh restart   # Try the coding preset
-./start.sh restart                 # Apply .env
-./stop.sh                          # Stop and keep the weights
+---
+
+## Repository Layout
+
+```text
+start.sh, stop.sh       Start, restart and stop the server
+.env.example            Local API and preset settings
+scripts/config.sh       Defaults, model revisions and build pins
+scripts/prepare.sh      Weight verification and Docker build
+patches/                TensorFold changes for this recipe
+tools/                  Speed, exactness, recall and coding checks
+docs/                   Configuration, benchmarks and experiment log
 ```
 
-### Weights and drafting
-
-| Variable | Default | What it does |
-| --- | --- | --- |
-| **`LIBERATED`** | `0` | `1` selects [AEON4 Liberated](docs/CONFIGURATION.md#aeon4-liberated). Install NumPy, allow 82 GiB and leave `MODEL_DIR` unset when switching. |
-| `BF16_NGRAM` | `1` | Set `0` before the first stock download to save 38.4 GiB with FP8 embeddings. |
-| `DRAFTS` | `1` | Set `0` to disable speculative decoding. |
-| `DRAFTER` | `mtp` | `dflash2` downloads a separate drafter. |
-| `QWEN4_PREFILL_MTP_LEAN` | `1` for coding with MTP, otherwise `0` | Use `0` for regular prompt processing. |
-
-### Thinking and API
-
-| Variable | Default | What it does |
-| --- | --- | --- |
-| `THINKING` | `1` | Set `0` for direct answers. |
-| `THINKING_GOVERNOR` | `0`, or `auto` for coding | `1` sets an 8K thinking budget. `auto` can extend it to 16K or 24K. |
-| `HOST` | `0.0.0.0` if unset | The example sets `127.0.0.1` for local access. |
-| `PORT` | `8888` | Change the HTTP port. |
-
-### Context and memory
-
-| Variable | Default | What it does |
-| --- | --- | --- |
-| `CONTEXT` | `524288` | Set the window per slot, up to `1048576`. |
-| `PARALLEL` | `4` | Reduce the number of slots to free memory. |
-| `PROMPT_CACHE_GIB` | `36` | Cap the space for reusable prefixes. `0` disables reuse. |
-
-These values follow the [preset](#presets) unless you override them. [Full settings and examples](docs/CONFIGURATION.md).
-
 ---
 
-## Thinking and `max_tokens`
+## License & Credits
 
-Thinking and the visible answer share the output limit. If a short request ends with `finish_reason: "length"` before you see an answer, raise `max_tokens` or use `"chat_template_kwargs":{"enable_thinking":false}` as in the quick start.
-
-## If startup fails
-
-Check `docker logs --tail 80 qwen4-35b-a3b-tf`. If memory is tight, retry with `PARALLEL=2 ./start.sh`. If you switched models, use the ID from `/v1/models` in your client.
-
----
-
-## Files
-
-| Path | Purpose |
-| --- | --- |
-| [`.env.example`](.env.example) | Settings to copy and edit |
-| [`start.sh`](start.sh) · [`stop.sh`](stop.sh) | Start, restart or stop the service |
-| [`scripts/prepare.sh`](scripts/prepare.sh) | Verify weights and build the runtime |
-| [`tools/`](tools/) | [Run speed, exactness and recall checks](docs/BENCHMARKS.md#checks) |
-| [`patches/`](patches/) | TensorFold changes for this recipe |
-
-## Credits
-
-[Authors and upstream projects](CREDITS.md)
+Recipe scripts and patches use [Apache 2.0](LICENSE). See [NOTICE](NOTICE) and [Credits](CREDITS.md) for upstream authors and licenses.
