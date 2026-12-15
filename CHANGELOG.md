@@ -24,7 +24,7 @@ Follow the [four-command setup](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-
 ### Fixed
 
 - The launcher clears embedded MTP settings for `--no-drafts` and external `--drafter` paths. Startup checks and the memory estimate now agree on which drafter is active.
-- Patch `0023` waits for pending CUDA work before destroying a window graph and checks additional cache keys. It addresses [issue #2](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/issues/2). One full coding-preset session per model passed exactness checks without CUDA errors. Longer sessions remain a risk.
+- Patch `0023` waits for pending CUDA work before destroying a window graph and checks additional cache keys. It addresses [issue #2](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/issues/2), reported by [@Shalsur](https://github.com/Shalsur). One full coding-preset session per model passed exactness checks without CUDA errors. Longer sessions remain a risk.
 
 ## [1.6.0-rc.2] - 2026-12-14
 

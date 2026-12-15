@@ -29,7 +29,7 @@
 Serve [**Qwen4-35B-A3B-FP8**](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) on **one DGX Spark** with four 512K sessions, built-in speculative decoding and an optional 1M context.
 
 - **API** · OpenAI-compatible chat, tool calls, structured output and Anthropic Messages at `/v1/messages`.
-- **Engine** · [TensorFold](https://github.com/ashhart/TensorFold) by [Ash Hart](https://github.com/ashhart) and contributors, pinned to [`3d0b1b5`](https://github.com/ashhart/TensorFold/commit/3d0b1b5043a04b595c9ec5241af0f731054613df) with [23 patches](patches/) for GB10.
+- **Engine** · [TensorFold](https://github.com/ashhart/TensorFold) by [Ash Hart](https://github.com/ashhart) and contributors, pinned to [`3d0b1b5`](https://github.com/ashhart/TensorFold/commit/3d0b1b5043a04b595c9ec5241af0f731054613df) with [23 patches](patches/) for GB10. [@Shalsur](https://github.com/Shalsur) reported the [CUDA graph crash](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/issues/2).
 - **Models** · The Qwen team authored the default model. [AEON-7](https://github.com/AEON-7) authored the optional [AEON4 Liberated FP8 checkpoint](https://huggingface.co/AEON-7/AEON4-35B-A3B-LIBERATED-FP8).
 - **Recipe** · [MiaAI-Lab](https://github.com/MiaAI-Lab) authored the [Spark recipes](CREDITS.md#recipe) adapted here. NVIDIA supplies the [build image](https://catalog.ngc.nvidia.com/orgs/nvidia/containers/pytorch).
 
