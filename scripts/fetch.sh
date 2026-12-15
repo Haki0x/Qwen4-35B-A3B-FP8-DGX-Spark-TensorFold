@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Download the Qwen4-35B-A3B-FP8 checkpoint (Qwen/Qwen4-35B-A3B-FP8 @ 1207 MTP pinned revision) into MODEL_DIR,
 # with `drafter` the opt-in DFlash2 draft model (RadixArk/Qwen4-35B-A3B-Dflash2, only needed when DRAFTER=dflash2) into DRAFTER_DIR,
-# or with `bf16-ngram` the 128 unquantized BF16 ngram_embedding PLE shards from Qwen/Qwen4-35B-A3B into BF16_NGRAM_RAW_DIR / BF16_NGRAM_DIR.
+# with `bf16-ngram` the 128 unquantized BF16 ngram_embedding PLE shards from Qwen/Qwen4-35B-A3B into BF16_NGRAM_RAW_DIR / BF16_NGRAM_DIR,
+# with `liberated` the opt-in AEON4-35B-A3B-LIBERATED-FP8 raw checkpoint into LIBERATED_RAW_DIR,
+# or with `liberated-tokenizer` its tokenizer-compat files from Qwen/Qwen4-35B-A3B into LIBERATED_RAW_DIR.
 # Atomic download to .part (resumable via curl -C -); verify SHA-256 of pinned files when present, retrying from offset 0 once on corrupt partial.
-# Usage: scripts/fetch.sh [DIR]  |  scripts/fetch.sh drafter [DIR]  |  scripts/fetch.sh bf16-ngram [RAW_DIR] [OVERLAY_DIR]
+# Usage: scripts/fetch.sh [DIR] | scripts/fetch.sh drafter [DIR] | scripts/fetch.sh bf16-ngram [RAW_DIR] [OVERLAY_DIR]
+#        | scripts/fetch.sh liberated [DIR] | scripts/fetch.sh liberated-tokenizer [DIR]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/config.sh
@@ -16,6 +19,10 @@ expected_sha256() {
   elif [[ "${2:-}" == bf16-ngram ]]; then
     if [[ "$rel" == "model-00011-of-00033.safetensors" ]]; then echo "$BF16_NGRAM_SHARD11_RAW_SHA256"; return 0; fi
     manifest="$BF16_NGRAM_SHA256_MANIFEST"
+  elif [[ "${2:-}" == liberated ]]; then
+    manifest="$LIBERATED_SHA256_MANIFEST"
+  elif [[ "${2:-}" == liberated-tokenizer ]]; then
+    manifest="$LIBERATED_TOKENIZER_SHA256_MANIFEST"
   else
     manifest="$TARGET_SHA256_MANIFEST"$'\n'"$TARGET_META_SHA256_MANIFEST"
   fi
@@ -24,7 +31,39 @@ expected_sha256() {
 
 EXTRACT_SHARD11=0
 OVERLAY_DIR=""
-if [[ "${1:-}" == drafter ]]; then
+if [[ "${1:-}" == liberated ]]; then
+  KIND=liberated
+  DIR="${2:-$LIBERATED_RAW_DIR}"
+  REPO="$LIBERATED_REPO"
+  REV="$LIBERATED_REV"
+  FILES=(
+    LICENSE README-tokenizer.md README.md AGENTS.md
+    config.json configuration.json encoding_qwen4.py generation_config.json
+    model.safetensors.index.json preprocessor_config.json processing_qwen4.py
+    processor_config.json qwen4_detector.py tiktoken.model tokenization_qwen4.py
+    tokenizer_config.json video_preprocessor_config.json
+    model-mtp.safetensors model-ngram-extra.safetensors
+    model-q-model-00001-of-00004.safetensors
+    model-q-model-00002-of-00004.safetensors
+    model-q-model-00003-of-00004.safetensors
+    model-q-model-00004-of-00004.safetensors
+  )
+  for i in $(seq -w 1 10); do
+    FILES+=("model-ngram-000${i}-of-00010.safetensors")
+  done
+elif [[ "${1:-}" == liberated-tokenizer ]]; then
+  KIND=liberated-tokenizer
+  DIR="${2:-$LIBERATED_RAW_DIR}"
+  REPO="$LIBERATED_TOKENIZER_REPO"
+  REV="$LIBERATED_TOKENIZER_REV"
+  FILES=(
+    tokenizer-compat/chat_template.jinja
+    tokenizer-compat/merges.txt
+    tokenizer-compat/tokenizer.json
+    tokenizer-compat/tokenizer_config.json
+    tokenizer-compat/vocab.json
+  )
+elif [[ "${1:-}" == drafter ]]; then
   KIND=drafter
   DIR="${2:-$DRAFTER_DIR}"
   REPO="$DRAFTER_REPO"
