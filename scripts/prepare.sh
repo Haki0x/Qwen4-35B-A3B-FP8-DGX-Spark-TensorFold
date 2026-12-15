@@ -10,6 +10,9 @@
 #      fetched by scripts/fetch.sh when incomplete. Validates config.json, model.safetensors.index.json,
 #      tokenizer-compat/* (and dflash_config when DRAFTER=dflash2), and verifies SHA-256 of all 33 shards,
 #      tiktoken.model, tokenizer-compat/tokenizer.json (plus DFlash2 model.safetensors when DRAFTER=dflash2).
+#      With LIBERATED=1, fetches AEON4-35B-A3B-LIBERATED-FP8 into LIBERATED_RAW_DIR, verifies its pinned files,
+#      converts it with scripts/aeon4_convert.py into MODEL_DIR (BF16 dense + block-FP8 experts/MTP + BF16 PLE),
+#      and verifies the converted overlay hashes.
 #      The stamp is kept in STATE_DIR by size and mtime, so later runs skip re-hashing unchanged files.
 # ./start.sh runs this by itself when needed. Safe to re-run: every step skips work that is already done.
 # Pass --rebuild to rebuild the image from scratch, --rehash to hash the weights again.
@@ -226,6 +229,204 @@ docker run --rm --network none --entrypoint /opt/tensorfold/native/bin/tensorfol
   die "$IMAGE failed binary smoke check (rebuild with scripts/prepare.sh --rebuild)"
 log "Image $IMAGE: tensorfold-native, libtfgrammar.so, kernel set present (zero-shell Chainguard runtime)"
 
+dir_gib() {
+  local d=$1 b
+  [[ -d "$d" ]] || { echo 0; return 0; }
+  b=$(du -sB1 "$d" 2>/dev/null | awk '{print $1}') || b=0
+  echo $(( b / 1073741824 ))
+}
+
+prepare_liberated() {
+  local info stamp conv_info conv_args=() have_raw_gib need_raw_gib r_free m_free d_free
+  liberated_raw_complete() {
+    local rel
+    [[ -s "$LIBERATED_RAW_DIR/config.json" && -s "$LIBERATED_RAW_DIR/model.safetensors.index.json" ]] || return 1
+    while IFS= read -r rel; do
+      [[ -z "$rel" ]] && continue
+      [[ -s "$LIBERATED_RAW_DIR/$rel" && ! -e "$LIBERATED_RAW_DIR/$rel.part" ]] || return 1
+    done < <(printf '%s\n%s\n' "$LIBERATED_SHA256_MANIFEST" "$LIBERATED_TOKENIZER_SHA256_MANIFEST" | awk 'NF >= 2 { print $2 }')
+    return 0
+  }
+  if [[ "${MODEL_FETCH:-0}" == 1 ]] && ! liberated_raw_complete; then
+    mkdir -p "$LIBERATED_RAW_DIR"
+    have_raw_gib=$(dir_gib "$LIBERATED_RAW_DIR")
+    need_raw_gib=$(( LIBERATED_GIB - have_raw_gib )); (( need_raw_gib < 4 )) && need_raw_gib=4
+    r_free=$(free_gb "$LIBERATED_RAW_DIR") || die "cannot determine free disk space under LIBERATED_RAW_DIR ($LIBERATED_RAW_DIR)"
+    (( r_free >= need_raw_gib )) || die "only ${r_free} GiB free under LIBERATED_RAW_DIR ($LIBERATED_RAW_DIR); fetching AEON4 needs ~${need_raw_gib} GiB"
+    log "$MODEL_LABEL raw checkpoint is not complete in $LIBERATED_RAW_DIR: fetching it (~74.6 GiB, resumable)"
+    ./scripts/fetch.sh liberated "$LIBERATED_RAW_DIR"
+    ./scripts/fetch.sh liberated-tokenizer "$LIBERATED_RAW_DIR"
+  fi
+  liberated_raw_complete || die "raw AEON4 checkpoint is incomplete in $LIBERATED_RAW_DIR: run scripts/prepare.sh with MODEL_FETCH=1 or fetch the pinned AEON4 files"
+  if [[ "$DFLASH2" == 1 && "${DRAFTER_FETCH:-0}" == 1 ]] && ! [[ -s "$DRAFTER_DIR/$DRAFTER_NAME" && -s "$DRAFTER_DIR/config.json" && ! -e "$DRAFTER_DIR/$DRAFTER_NAME.part" ]]; then
+    mkdir -p "$DRAFTER_DIR"
+    d_free=$(free_gb "$DRAFTER_DIR") || die "cannot determine free disk space under DRAFTER_DIR ($DRAFTER_DIR)"
+    (( d_free >= 2 )) || die "only ${d_free} GiB free under DRAFTER_DIR ($DRAFTER_DIR); fetching DFlash2 requires ~2 GiB"
+    log "The DFlash2 draft model is not complete in $DRAFTER_DIR: fetching it (~0.74 GiB, resumable)"
+    ./scripts/fetch.sh drafter "$DRAFTER_DIR"
+  fi
+  log "Verifying the liberated checkpoint at $MODEL_DIR ($MODEL_LABEL)"
+  [[ -d "$LIBERATED_RAW_DIR" ]] || die "LIBERATED_RAW_DIR=$LIBERATED_RAW_DIR is not a directory: run scripts/prepare.sh with MODEL_FETCH=1"
+  m_free=$(free_gb "$MODEL_DIR") || die "cannot determine free disk space under MODEL_DIR ($MODEL_DIR)"
+  (( m_free >= 8 )) || die "only ${m_free} GiB free under MODEL_DIR ($MODEL_DIR); converting AEON4 needs ~8 GiB"
+  if ! shadow_err=$(check_no_shadows); then die "the checkpoint at $MODEL_DIR is not ready: $shadow_err"; fi
+  [[ -n "$LIBERATED_CONVERTED_SHA256_MANIFEST" ]] ||
+    die "LIBERATED_CONVERTED_SHA256_MANIFEST is empty in scripts/config.sh: pin the converted AEON4 overlay hashes"
+  stamp=$(weights_stamp)
+  if [[ $REHASH -eq 0 && "$(cat "$VERIFIED_MARKER" 2>/dev/null)" == "$stamp" ]]; then
+    log "SHA-256 already verified for the raw AEON4 checkpoint and its converted overlay (same referent identity/size/mtime; --rehash checks again)"
+  else
+    log "Hashing raw AEON4 checkpoint files (~80 GB) and tokenizer-compat files"
+    if ! (cd "$LIBERATED_RAW_DIR" && printf '%s\n%s\n' "$LIBERATED_SHA256_MANIFEST" "$LIBERATED_TOKENIZER_SHA256_MANIFEST" | sha256sum -c --quiet -); then
+      if [[ "${MODEL_FETCH:-0}" == 1 ]]; then
+        warn "AEON4 raw checkpoint SHA-256 mismatch; repairing via scripts/fetch.sh"
+        ./scripts/fetch.sh liberated "$LIBERATED_RAW_DIR"
+        ./scripts/fetch.sh liberated-tokenizer "$LIBERATED_RAW_DIR"
+        (cd "$LIBERATED_RAW_DIR" && printf '%s\n%s\n' "$LIBERATED_SHA256_MANIFEST" "$LIBERATED_TOKENIZER_SHA256_MANIFEST" | sha256sum -c --quiet -) ||
+          die "AEON4 raw checkpoint SHA-256 verification failed after repair"
+      else
+        die "AEON4 raw checkpoint SHA-256 verification failed in $LIBERATED_RAW_DIR"
+      fi
+    fi
+    log "Converting AEON4 FP8 checkpoint into the TensorFold layout at $MODEL_DIR"
+    if [[ $REHASH -eq 1 ]]; then conv_args+=(--force); fi
+    conv_info=$(python3 scripts/aeon4_convert.py ${conv_args[@]+"${conv_args[@]}"} "$LIBERATED_RAW_DIR" "$MODEL_DIR" 2>&1) ||
+      die "AEON4 conversion failed: $conv_info"
+    log "Converter: $conv_info"
+    log "Hashing converted AEON4 overlay files"
+    if ! (cd "$MODEL_DIR" && printf '%s\n' "$LIBERATED_CONVERTED_SHA256_MANIFEST" | sha256sum -c --quiet -); then
+      die "converted AEON4 overlay SHA-256 verification failed in $MODEL_DIR (rebuild with scripts/aeon4_convert.py --force \"$LIBERATED_RAW_DIR\" \"$MODEL_DIR\")"
+    fi
+    stamp=$(weights_stamp)
+    printf '%s' "$stamp" > "$VERIFIED_MARKER"
+    log "SHA-256 OK: raw AEON4 checkpoint and converted overlay verified"
+  fi
+  CHECK_LIBERATED_PY='
+import json, os, struct, sys
+d = sys.argv[1]
+raw = os.path.realpath(sys.argv[2])
+for name in ("config.json", "model.safetensors.index.json"):
+    p = os.path.join(d, name)
+    if os.path.islink(p) or not os.path.isfile(p):
+        sys.exit("converted output %s must be a regular file" % name)
+cfg = json.load(open(os.path.join(d, "config.json")))
+if cfg.get("model_type") != "qwen4_moe":
+    sys.exit("model_type is %r, not qwen4_moe" % cfg.get("model_type"))
+q = cfg.get("quantization_config") or {}
+if str(q.get("quant_method", "")).lower() != "fp8":
+    sys.exit("not an FP8 checkpoint (quant_method %r)" % q.get("quant_method"))
+if q.get("weight_block_size") != [128, 128] or q.get("activation_scheme") != "dynamic":
+    sys.exit("unexpected FP8 quantization_config: %r" % q)
+t = cfg.get("text_config") or {}
+if t.get("num_hidden_layers") != 40 or t.get("num_experts") != 256 or t.get("max_position_embeddings") != 1048576:
+    sys.exit("unexpected text_config geometry: layers=%r experts=%r ctx=%r" % (
+        t.get("num_hidden_layers"), t.get("num_experts"), t.get("max_position_embeddings")))
+for shadow in ("tokenizer.json", "chat_template.jinja", "tokenizer"):
+    if os.path.lexists(os.path.join(d, shadow)):
+        sys.exit("unexpected %s would shadow verified tokenizer-compat/ files" % shadow)
+for rel in ("tiktoken.model", "tokenizer-compat/tokenizer.json", "tokenizer-compat/tokenizer_config.json", "tokenizer-compat/chat_template.jinja"):
+    p = os.path.join(d, rel)
+    if not os.path.isfile(p) or os.path.getsize(p) == 0:
+        sys.exit("missing or empty tokenizer file: " + rel)
+idx = json.load(open(os.path.join(d, "model.safetensors.index.json")))
+wm = idx.get("weight_map")
+if not isinstance(wm, dict) or not wm:
+    sys.exit("empty or invalid weight_map in model.safetensors.index.json")
+shards = sorted(set(wm.values()))
+dense = [f"model-aeon4-dense-{i:05d}-of-00004.safetensors" for i in range(1, 5)]
+converted_shards = dense + ["model-aeon4-mtp.safetensors"]
+converted_outputs = converted_shards + ["config.json", "model.safetensors.index.json"]
+raw_shards = sorted(["model-mtp.safetensors", "model-ngram-extra.safetensors"]
+    + [f"model-ngram-{i:05d}-of-00010.safetensors" for i in range(1, 11)]
+    + [f"model-q-model-{i:05d}-of-00004.safetensors" for i in range(1, 5)])
+expected_shards = sorted(converted_shards + raw_shards)
+if shards != expected_shards:
+    sys.exit("unexpected shard set in weight_map (got %d shards)" % len(shards))
+bad = [s for s in shards if not os.path.isfile(os.path.join(d, s)) or os.path.getsize(os.path.join(d, s)) == 0]
+if bad:
+    sys.exit("missing or empty shards: " + ", ".join(bad[:5]))
+for name in converted_outputs:
+    p = os.path.join(d, name)
+    if os.path.islink(p) or not os.path.isfile(p):
+        sys.exit("converted output %s must be a regular file, not a symlink" % name)
+for name in raw_shards:
+    p = os.path.join(d, name)
+    if not os.path.islink(p) or os.path.realpath(p) != os.path.realpath(os.path.join(raw, name)):
+        sys.exit("overlay link %s does not point at the verified raw checkpoint" % name)
+for name in ("chat_template.jinja", "merges.txt", "tokenizer.json", "tokenizer_config.json", "vocab.json"):
+    rel = os.path.join("tokenizer-compat", name)
+    p = os.path.join(d, rel)
+    if not os.path.islink(p) or os.path.realpath(p) != os.path.realpath(os.path.join(raw, rel)):
+        sys.exit("tokenizer overlay link %s does not point at the verified raw checkpoint" % rel)
+if len(wm) != 64360:
+    sys.exit("expected 64360 tensors in converted weight_map, got %d" % len(wm))
+if "mtp.layers.0.mlp.experts.gate_up_proj" in wm or "mtp.layers.0.mlp.experts.down_proj" in wm:
+    sys.exit("fused MTP expert keys still in converted weight_map")
+dense_keys = [k for k, f in wm.items() if f in dense and k.endswith(".weight")]
+if len(dense_keys) != 320:
+    sys.exit("expected 320 BF16 dense projections in converted weight_map, got %d" % len(dense_keys))
+if any(k.endswith(".weight_scale") and wm[k] in dense for k in wm):
+    sys.exit("dense weight_scale keys still in converted weight_map")
+def header(fn):
+    with open(os.path.join(d, fn), "rb") as f:
+        n = struct.unpack("<Q", f.read(8))[0]
+        return json.loads(f.read(n))
+def dtype_of(fn, key):
+    h = header(fn)
+    if key not in h:
+        sys.exit("%s missing tensor %s" % (fn, key))
+    return h[key]["dtype"]
+dense_sample = "model.language_model.layers.0.linear_attn.in_proj_qkv.weight"
+if dtype_of(wm[dense_sample], dense_sample) != "BF16":
+    sys.exit("converted dense projection is not BF16")
+expert_sample = "model.language_model.layers.0.mlp.experts.0.gate_proj.weight"
+if dtype_of(wm[expert_sample], expert_sample) != "F8_E4M3":
+    sys.exit("routed expert weight is not F8_E4M3")
+mtp_sample = "mtp.layers.0.mlp.experts.0.gate_proj.weight"
+if dtype_of(wm[mtp_sample], mtp_sample) != "F8_E4M3":
+    sys.exit("converted MTP expert weight is not F8_E4M3")
+ngram_sample = "model.language_model.layers.1.ple.ple_embedding.ngram_embedding.shard_127.weight"
+if dtype_of(wm[ngram_sample], ngram_sample) != "BF16":
+    sys.exit("BF16 PLE n-gram table shard_127 is not BF16")
+print("qwen4_moe, AEON4 FP8 128x128 experts + BF16 dense, %d layers, %d experts, ctx %d, %d tensors in %d files" % (
+    t["num_hidden_layers"], t["num_experts"], t["max_position_embeddings"], len(wm), len(shards)))'
+  info=$(python3 -I -c "$CHECK_LIBERATED_PY" "$MODEL_DIR" "$LIBERATED_RAW_DIR" 2>&1) || die "the liberated checkpoint at $MODEL_DIR is not ready: $info"
+  log "Checkpoint OK: $info"
+  if [[ "$DFLASH2" == 1 ]]; then
+    [[ -s "$DRAFTER_DIR/$DRAFTER_NAME" && -s "$DRAFTER_DIR/config.json" ]] ||
+      die "$DRAFTER_DIR holds no DFlash2 draft model (config.json, $DRAFTER_NAME): scripts/fetch.sh drafter, set DRAFTER_DIR, or DRAFTS=0"
+    if ! (cd "$DRAFTER_DIR" && printf '%s\n' "$DRAFTER_META_SHA256_MANIFEST" | sha256sum -c --quiet -); then
+      if [[ "${DRAFTER_FETCH:-0}" == 1 ]]; then
+        warn "DFlash2 metadata SHA-256 mismatch in $DRAFTER_DIR; repairing via scripts/fetch.sh drafter"
+        ./scripts/fetch.sh drafter "$DRAFTER_DIR"
+        (cd "$DRAFTER_DIR" && printf '%s\n' "$DRAFTER_META_SHA256_MANIFEST" | sha256sum -c --quiet -) ||
+          die "DFlash2 metadata SHA-256 verification failed in $DRAFTER_DIR after repair"
+      else
+        die "DFlash2 metadata SHA-256 verification failed in $DRAFTER_DIR"
+      fi
+    fi
+    got=$(sha256sum "$DRAFTER_DIR/$DRAFTER_NAME" | cut -d' ' -f1)
+    if [[ "$got" != "$DRAFTER_SHA256" ]]; then
+      if [[ "${DRAFTER_FETCH:-0}" == 1 ]]; then
+        warn "$DRAFTER_DIR/$DRAFTER_NAME SHA-256 mismatch ($got != $DRAFTER_SHA256); repairing via scripts/fetch.sh drafter"
+        ./scripts/fetch.sh drafter "$DRAFTER_DIR"
+        got=$(sha256sum "$DRAFTER_DIR/$DRAFTER_NAME" | cut -d' ' -f1)
+      fi
+      [[ "$got" == "$DRAFTER_SHA256" ]] || die "$DRAFTER_DIR/$DRAFTER_NAME SHA-256 is $got, not $DRAFTER_SHA256 ($DRAFTER_REPO@${DRAFTER_REV:0:12})"
+    fi
+    python3 -I -c 'import json,sys; c=json.load(open(sys.argv[1])); d=c.get("dflash_config") or sys.exit("no dflash_config");
+sys.exit(0 if d.get("target_layer_ids")==[19,23,27,31,35] and d.get("block_size")==8 else "not the Qwen4-35B-A3B DFlash2 draft")' "$DRAFTER_DIR/config.json" ||
+      die "$DRAFTER_DIR/config.json is not RadixArk/Qwen4-35B-A3B-Dflash2"
+    log "DFlash2 draft OK: $DRAFTER_DIR ($DRAFTER_REPO@${DRAFTER_REV:0:12})"
+  fi
+  prepared_state > "$PREPARED_MARKER"
+  log "Done. Start the server with LIBERATED=1 ./start.sh (port $PORT)."
+}
+if [[ "$LIBERATED" == 1 ]]; then
+  prepare_liberated
+  exit 0
+fi
+
 target_complete() {
   [[ -s "$MODEL_DIR/config.json" && -s "$MODEL_DIR/generation_config.json" && \
      -s "$MODEL_DIR/model.safetensors.index.json" && -s "$MODEL_DIR/tokenizer_config.json" && \
@@ -239,12 +440,6 @@ target_complete() {
   return 0
 }
 
-dir_gib() {
-  local d=$1 b
-  [[ -d "$d" ]] || { echo 0; return 0; }
-  b=$(du -sB1 "$d" 2>/dev/null | awk '{print $1}') || b=0
-  echo $(( b / 1073741824 ))
-}
 if [[ "${MODEL_FETCH:-0}" == 1 ]] && ! target_complete; then
   mkdir -p "$MODEL_DIR"
   have_dir_gib=$(dir_gib "$MODEL_DIR")
