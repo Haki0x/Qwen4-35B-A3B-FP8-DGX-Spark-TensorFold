@@ -134,18 +134,6 @@ These values follow the [preset](#presets) unless you override them. [Full setti
 
 ---
 
-## What speed to expect
-
-| Workload | Measured on one Spark |
-| --- | --- |
-| Stock Qwen4, coding preset | 47.2 tokens/s median decode on Chronos 0.8.0 |
-| AEON4, same setup | 37.4 tokens/s median decode on Chronos 0.8.0 |
-| Fresh 63K prompt, stock Qwen4 | 4,290 tokens/s prefill with default, 4,409 with coding |
-
-The [checkpoint comparison](docs/BENCHMARKS.md#stock-qwen4-and-aeon4) used one session per model on the 23-patch image. The [earlier preset test](docs/BENCHMARKS.md#coding-preset) used 22 patches with thinking off. Coding returned the first token 0.39 seconds sooner at 63K. Decode speed stayed within normal variation.
-
----
-
 ## Thinking and `max_tokens`
 
 Thinking and the visible answer share the output limit. If a short request ends with `finish_reason: "length"` before you see an answer, raise `max_tokens` or use `"chat_template_kwargs":{"enable_thinking":false}` as in the quick start.
@@ -168,4 +156,4 @@ Check `docker logs --tail 80 qwen4-35b-a3b-tf`. If memory is tight, retry with `
 
 ## Credits
 
-[Authors and upstream projects](CREDITS.md) · README layout adapted from [MiaAI-Lab’s DGX Spark guide](https://github.com/MiaAI-Lab/DeepSeek-v4-Flash-DSpark-2x-DGX-Spark/blob/a8b4636710068fd30edb98e1365d567086cc208e/README.md).
+[Authors and upstream projects](CREDITS.md)
