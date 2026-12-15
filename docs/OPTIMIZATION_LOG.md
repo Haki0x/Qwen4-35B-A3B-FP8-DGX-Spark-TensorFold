@@ -4,7 +4,7 @@
 >
 > **Target Model:** `Qwen/Qwen4-35B-A3B-FP8` (`96ea0a8503ca`, `1207` embedded MTP) + unquantized BF16 N-gram PLE from `Qwen/Qwen4-35B-A3B`
 >
-> **Engine Base:** `ashhart/TensorFold` (`3d0b1b50`) + sequential patches `0001..0022`
+> **Engine Base:** `ashhart/TensorFold` (`3d0b1b50`) + sequential patches `0001..0023`
 >
 > **Initial measurements:** 2026-12-10
 >

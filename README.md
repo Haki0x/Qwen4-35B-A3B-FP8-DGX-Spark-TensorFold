@@ -3,7 +3,7 @@
 <p align="center">
   <sub>by <a href="https://github.com/Haki0x">Haki0x</a>
   <br>
-  <sub><b>Qwen4-35B-A3B-FP8 (`1207` MTP) + BF16 n-gram PLE</b> · 512K×4 / 1M×3 · patches <code>0001</code>–<code>0022</code> · 0-CVE Chainguard</sub>
+  <sub><b>Qwen4-35B-A3B-FP8 (`1207` MTP) + BF16 n-gram PLE</b> · 512K×4 / 1M×3 · patches <code>0001</code>–<code>0023</code> · 0-CVE Chainguard</sub>
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@
 
 ## Compare presets on your Spark · v1.6.0-rc.2
 
-**Benchmark prerelease.** The engine, model, 22 patches and serving defaults are unchanged. I’m holding stable 1.6.0 after both the coding preset and the v1.5.0 defaults lost their CUDA context in long sessions. Switching back to the default is not a verified fix. See the [session results](docs/OPTIMIZATION_LOG.md#2026-12-14--current-chronos-workload-and-release-status).
+**Benchmark prerelease.** The model, serving defaults and benchmark tools are unchanged. Patch `0023` changes the `cuda_window_graph` teardown, graph keys, MTP retry rows and QSA cluster-selection key as a candidate fix for the CUDA illegal-address reports: teardown drains the stream, falls back to the context and exits if neither proves completion; graph keys cover the missing cache/page/KV/prompt fields and the QSA cluster-selection boundary; snapshot-marked passes stay eager; MTP piece runs restore their row count so eager retries after a failed upload keep the original rows. One uninterrupted **1 h 54 min** coding-preset validation session on the final image (`sha256:a21182ff…`, `patches=3323f51f9188`) completed Tool Eval Hard **91/100**, SixCat strict **77.5%**, Chronos **84/100**, Local Coding **31/34**, exact pre/post **PASS**, with **zero** CUDA/illegal-address/OOM/fatal log lines. That is one sustained session, not proof for every workload; stable 1.6.0 remains on hold. See the [session results](docs/OPTIMIZATION_LOG.md#2026-12-14--current-chronos-workload-and-release-status).
 
 [Download the interactive context report](https://raw.githubusercontent.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/v1.6.0-rc.2/docs/context-benchmark.html) and open it locally, or open [the copy in this checkout](docs/context-benchmark.html). It works offline. Switch between prose and code to see first-token latency, prefill, decode and total time from 0.5K to 256K.
 
@@ -67,7 +67,7 @@ The [benchmark log](docs/OPTIMIZATION_LOG.md) covers the quality results, reject
 
 ## Model and engine
 
-Serve **[Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)** (`1207` embedded MTP revision `96ea0a8503ca`) with **unquantized BF16 n-gram PLE** (from [`Qwen/Qwen4-35B-A3B`](https://huggingface.co/Qwen/Qwen4-35B-A3B)) on a single **NVIDIA DGX Spark** (GB10, `sm_121`, 128 GB unified memory) through an OpenAI-compatible API (plus a `/v1/messages` Messages-format endpoint). It runs [TensorFold](https://github.com/ashhart/TensorFold)'s Zig engine (`tensorfold-native`, commit `3d0b1b50`) plus `patches/0001`–`0022` in a 3-layer **787 MB zero-shell Chainguard `glibc-dynamic` runtime (`0` CVEs)** (31.2× smaller than the `24.58 GB` NVIDIA PyTorch builder base), with GPU-masked structured output and tool calling (`libtfgrammar.so`). See [`docs/OPTIMIZATION_LOG.md`](docs/OPTIMIZATION_LOG.md) for the complete `v1.0.0 → v1.5.0` engineering log (every kept win and empirically rejected dead end).
+Serve **[Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)** (`1207` embedded MTP revision `96ea0a8503ca`) with **unquantized BF16 n-gram PLE** (from [`Qwen/Qwen4-35B-A3B`](https://huggingface.co/Qwen/Qwen4-35B-A3B)) on a single **NVIDIA DGX Spark** (GB10, `sm_121`, 128 GB unified memory) through an OpenAI-compatible API (plus a `/v1/messages` Messages-format endpoint). It runs [TensorFold](https://github.com/ashhart/TensorFold)'s Zig engine (`tensorfold-native`, commit `3d0b1b50`) plus `patches/0001`–`0023` in a 3-layer **787 MB zero-shell Chainguard `glibc-dynamic` runtime (`0` CVEs)** (31.2× smaller than the `24.58 GB` NVIDIA PyTorch builder base), with GPU-masked structured output and tool calling (`libtfgrammar.so`). See [`docs/OPTIMIZATION_LOG.md`](docs/OPTIMIZATION_LOG.md) for the complete `v1.0.0 → v1.5.0` engineering log (every kept win and empirically rejected dead end).
 
 - **Model:** hybrid Gated DeltaNet + GQA mixture-of-experts (`qwen4_moe`).
   - 35B parameters total, 3B active, plus 20B n-gram embedding (PLE) and 2B embedded `1207` MTP head.
@@ -78,12 +78,13 @@ Serve **[Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)** (`1
 - **Default drafter (`DRAFTER=mtp`) & opt-in DFlash2 fallback (`DRAFTER=dflash2`):**
   - **Default (`DRAFTER=mtp`):** Uses the checkpoint's embedded **`1207` 2B Multi-Token Prediction (MTP) head** (`TF_FLASHNEXT_DRAFTS=4`, `TF_FLASHNEXT_DRAFTS_GREEDY=4`, omits `--drafter`), eliminating any separate drafter download while pushing prose decode to **`73.4 / 139.1 / 253.3 tok/s`** (`+19%` to `+27%`), `tool_choice="required"` 4-stream decode to **`323.1 tok/s`** (**`2.09×`** vs `v1.3.0`), and `64K`–`512K` long-context decode to **`82.24`–`58.40 tok/s`** (`+18%` to `+51%`) — **100% bit-exact** against `--no-drafts`.
   - **Opt-in fallback (`DRAFTER=dflash2`):** [`RadixArk/Qwen4-35B-A3B-Dflash2`](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2) (5 causal GQA layers, `0.40B`, `~0.74 GiB` on disk, on-device `nvfp4` runtime quant in `0013`), downloaded/mounted only when `DRAFTER=dflash2` is explicitly set. Pair with `SUFFIX_SPEC=1` (`0021`) for `+3.8%` faster code edits under DFlash2.
-- **Blackwell `sm_121` kernel & reliability patches (`patches/0001`–`0022`, `0` SASS spills):**
+- **Blackwell `sm_121` kernel & reliability patches (`patches/0001`–`0023`, `0` SASS spills):**
   - **`0001`–`0012` (`v1.0.0`):** Official FP8 + `F32` scales, `1M` FP8 KV cache, native DFlash2, zero-copy NVMe BF16 n-gram PLE streaming (`+4.1 pp` SixCat, `-18.1%` completion tokens).
   - **`0013`–`0014` (`v1.1.0`):** On-device `nvfp4` DFlash2, 1-wave HC decode, single-pass `fn_hcn_down_one2`, BF16 Tensor-Core `fn_qsa_scores_hmma`, `e4m3x2` KV8, async double-buffered PLE (`+41.6%` on `900K` needle).
   - **`0015`–`0017` (`v1.3.0`):** 10-register GPU xgrammar row-mask kernel (`fn_row_mask`), eager `host_pool` + decode `POSIX_FADV_WILLNEED`, `fn_attn_fused_kv8_g8`, `solo=8192` prompt passes (`>5,000 tok/s` cold prefill).
   - **`0018`–`0020` (`v1.5.0`):** Two-stage soft thinking landing (`60%`/`85%`), post-`</think>` content loop guard, per-request `answer_max`, Qwen4 multi-turn tool repeat guard (`repeat_guard.zig`), and KV-prefix-safe elastic `--reasoning-effort auto` (`8192,16384,24576`) + `AUTO_THINK_LANDING` + post-`</think>` `ANSWER_TEMP=0.0` (`100%` no-op in pure default).
   - **`0021`–`0022` (`v1.5.0`):** Opt-in hybrid CPU tail n-gram suffix-lookup (`SUFFIX_SPEC=1`) and upstream TensorFold cherry-picks (`#7220` `snap_fork` **`50.5×` faster warm mid-message prefix fork** `6.06 s → 0.12 s / 99.9%`, `#7299` GB10 UMA boot memory settle, `#7249` `fn_qsa_select_cl` tightened to `cl=8` for `m <= 5`).
+  - **`0023` (window-graph teardown and keys):** Drains the CUDA stream, then the context if the stream fails, exiting rather than freeing objects still in use before destroying a window-graph executable on eviction, topology replacement, or failed upload; keys draft KV format/cache/page buffers, sequence KV format, prompt flag and the QSA cluster-selection boundary; excludes snapshot-marked passes from capture; restores `pp.rows` at each MTP piece run so eager retries after a failed upload keep the original row count. Host tests cover drain/context fallback ordering, failed drains/uploads, key moves/slots and the retry path. A 1 h 54 min four-suite coding-preset run on Spark passed exact pre/post with zero CUDA/illegal-address/OOM/fatal lines; no broader soak is claimed.
 - **Default serving config (`PRESET=default` / `512k`):**
   - **`524,288`** tokens per stream (`CONTEXT=524288`), **`PARALLEL=4`** concurrent streams (`~7.71 GiB` each with `1207` MTP `KV_DTYPE=fp8`, `30.84 GiB` total), **`PROMPT_CACHE_GIB=36`** (`22+` warm GDN checkpoints, `VISION=1` compatible), **`TENSORFOLD_MEMORY_RESERVE_GIB=8`**, **`BF16_NGRAM=1`** (zero-copy BF16 PLE `pread`), and embedded `1207` MTP drafting (`DRAFTS=1`, `DRAFTER=mtp`, `TF_FLASHNEXT_DRAFTS=4`). Switch to `PRESET=1m-3x` (`1M × 3 + 12 GiB` cache) or `PRESET=1m-2x` (`1M × 2 + 36 GiB` cache) whenever you need the full `1,048,576`-token window.
   - SSD n-gram streaming: exports `TF_FLASHNEXT_PLE_IO=pread` and `TF_FLASHNEXT_WARM_AHEAD=1` by default so the BF16 PLE n-gram table streams directly from NVMe SSD without touching GPU VRAM or running an FP8 dequantization LUT.
@@ -137,7 +138,7 @@ cd Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold
 
 On the first run, `./start.sh` does five things:
 1. Downloads `Qwen/Qwen4-35B-A3B-FP8` (`96ea0a85`, `1207` embedded MTP) and the 128 unquantized BF16 `ngram_embedding` shards from `Qwen/Qwen4-35B-A3B` (`849378c8`, unless `BF16_NGRAM=0`), all resumable. (`RadixArk/Qwen4-35B-A3B-Dflash2` is only downloaded if you set `DRAFTER=dflash2`.)
-2. Builds `tensorfold-qwen4:main-3d0b1b5` with `patches/0001`–`0022` and kernels embedded for `sm_121`.
+2. Builds `tensorfold-qwen4:main-3d0b1b5` with `patches/0001`–`0023` and kernels embedded for `sm_121`.
 3. Verifies SHA-256 hashes for all 33 FP8 shards, all BF16 n-gram shards, metadata, `tiktoken.model`, and `tokenizer-compat/tokenizer.json`.
 4. Launches `tensorfold-native serve` on port `8888` (`512K × 4 + 36 GiB` cache, `1207` MTP `DRAFTS=4`).
 5. Runs a chat completion smoke test.
