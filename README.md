@@ -33,7 +33,22 @@ Serve [**Qwen4-35B-A3B-FP8**](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) on 
 - **Models** · The Qwen team authored the default model. [AEON-7](https://github.com/AEON-7) authored the optional [AEON4 Liberated FP8 checkpoint](https://huggingface.co/AEON-7/AEON4-35B-A3B-LIBERATED-FP8).
 - **Recipe** · [MiaAI-Lab](https://github.com/MiaAI-Lab) authored the [Spark recipes](CREDITS.md#recipe) adapted here. NVIDIA supplies the [build image](https://catalog.ngc.nvidia.com/orgs/nvidia/containers/pytorch).
 
-[Quick start](#quick-start) · [Settings](#main-settings) · [Presets](#presets) · [Benchmarks](docs/BENCHMARKS.md) · [Releases](CHANGELOG.md)
+[Quick start](#quick-start) · [Performance](#performance) · [Settings](#main-settings) · [Presets](#presets) · [Benchmarks](docs/BENCHMARKS.md) · [Releases](CHANGELOG.md)
+
+---
+
+## Performance
+
+On one DGX Spark, `PRESET=coding` returned the first token **3.07 s sooner for code** and **2.73 s sooner for prose** than `default` on the two longest prompts. Decode speed stayed within 1% on both.
+
+| Input | Prefill | First token | Decode |
+|---|---:|---:|---:|
+| Code · 248,310 tokens | 4,665 tok/s | 53.38 s | 89.8 tok/s |
+| Prose · 260,595 tokens | 4,643 tok/s | 56.27 s | 71.6 tok/s |
+
+![Qwen4 coding preset on one Spark. Prefill and decode rates by prompt size, with time to first token for code and prose.](docs/context-v1.6.0.png)
+
+[LLM Context Benchmarks](https://github.com/ivanfioravanti/llm_context_benchmarks/tree/af6d8a42488bbc7686e34b7fb37b609a7e403b65) by [Ivan Fioravanti](https://github.com/ivanfioravanti) · Coding preset medians, one stream, two runs per preset, 128 greedy output tokens, thinking off. [Results and method](docs/BENCHMARKS.md#long-context) · [All 80 requests](docs/context-v1.6.0.csv)
 
 ---
 

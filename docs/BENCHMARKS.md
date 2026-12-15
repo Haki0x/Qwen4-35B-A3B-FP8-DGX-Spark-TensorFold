@@ -1,10 +1,10 @@
 # Qwen4 benchmarks on one DGX Spark
 
-[Setup](../README.md) · [Configuration](CONFIGURATION.md) · [Experiment log](OPTIMIZATION_LOG.md) · [Interactive context report](context-benchmark.html)
+[Setup](../README.md) · [Configuration](CONFIGURATION.md) · [Experiment log](OPTIMIZATION_LOG.md) · [Earlier interactive report](context-benchmark.html)
 
 ## Stock Qwen4 and AEON4
 
-One uninterrupted session per checkpoint on the same 23-patch image (`sha256:a21182ff…`, `tf.patches=3323f51f9188`). Both ran `PRESET=coding` with four 512K slots, a 12 GiB prompt cache cap, FP8 KV, BF16 embeddings and four MTP drafts.
+Rerun on 15 December 2026. One uninterrupted session per checkpoint on the same 23-patch image (`sha256:a21182ff…`, `tf.patches=3323f51f9188`). Both ran `PRESET=coding` with four 512K slots, a 12 GiB prompt cache cap, FP8 KV, BF16 embeddings and four MTP drafts.
 
 | Test | Qwen4 FP8 | AEON4 Liberated FP8 |
 |---|---:|---:|
@@ -14,11 +14,11 @@ One uninterrupted session per checkpoint on the same 23-patch image (`sha256:a21
 | Chronos 0.8.0, rubric 3.4 | 84/100 (181/216) | 76/100 (164/216) |
 | Chronos integrity violations | 0 | 4 |
 | Chronos truncations | 4 | 1 |
-| Chronos median decode | 47.2 tok/s | 37.4 tok/s |
-| Local Coding Eval Core 6 | 4/6 tasks | 4/6 tasks |
-| Session duration | 1 h 54 min | 2 h 09 min |
+| Chronos median decode | 47.5 tok/s | 37.4 tok/s |
+| Local Coding Eval Core 6 | 4/6 tasks | 3/6 tasks |
+| Session duration | 1 h 54 min | 2 h 10 min |
 
-Both models solved the same four coding tasks. The harness reported 31/34 assertions for Qwen4 and 36/38 for AEON4. The cron parser accounted for the differing totals (0/2 and 5/6), so compare fully solved tasks.
+Both models solved the DAG scheduler, RBAC query and data grid. Qwen4 also passed all ten ledger API tests. AEON4 passed nine. Both missed one optimistic store test. Qwen4 passed two of six cron parser tests and AEON4 passed none. That gives 33/38 and 30/38 tests respectively. The [original release run](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/blob/v1.6.0/docs/BENCHMARKS.md) recorded four tasks for each model, so the one-task gap varied between sessions.
 
 | SixCat category, 20 questions each | Qwen4 | AEON4 |
 |---|---:|---:|
@@ -35,11 +35,34 @@ Both sessions passed exactness checks before and after the suites, with no logge
 
 [Qwen4 validation](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/issues/2#issuecomment-7721230832) · [AEON4 results](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/pull/4)
 
+## Long context
+
+On 15–16 December 2026, we ran [Ivan Fioravanti’s LLM Context Benchmarks](https://github.com/ivanfioravanti/llm_context_benchmarks/tree/af6d8a42488bbc7686e34b7fb37b609a7e403b65) on stock Qwen4, one GB10 and the v1.6.0 image. Each fresh start processed ten prose and ten code prompts in the same order, one request at a time. The preset order was default, coding, coding, default. Both provided four 524,288-token slots and four MTP drafts. The prompt cache cap was 36 GiB for default and 12 GiB for coding. Thinking was off throughout.
+
+Each row shows medians from two runs of each preset. Prefill counts uncached prompt tokens per second. Decode counts the 127 tokens after the first, divided by server decode time. First-token time is measured at the client. Prompt tokens include the shared prefix. Values read **default → coding**.
+
+| Input | Prompt tokens | Prefill tok/s | First token, s | Decode tok/s |
+|---|---:|---:|---:|---:|
+| Prose | 65,225 | 4,783 → 4,968 | 13.67 → 13.17 | 64.7 → 64.8 |
+| Code | 69,898 | 4,777 → 4,976 | 14.66 → 14.10 | 116.4 → 118.0 |
+| Prose | 129,223 | 4,688 → 4,886 | 27.63 → 26.53 | 56.1 → 56.1 |
+| Code | 123,740 | 4,737 → 4,905 | 26.19 → 25.32 | 75.4 → 75.4 |
+| Prose | 260,595 | 4,429 → 4,643 | 59.00 → 56.27 | 71.4 → 71.6 |
+| Code | 248,310 | 4,411 → 4,665 | 56.45 → 53.38 | 90.4 → 89.8 |
+
+All 80 responses reached 128 tokens. Text, token IDs and draft counts matched across all four runs for each prompt. At most 15 prompt tokens came from cache. On the longest prompts, the coding preset returned the first token sooner in both orders. It saved 3.72 s and 2.42 s for code, and 3.02 s and 2.44 s for prose.
+
+The runs compare whole presets. Cache sizes changed too, so the timings cannot isolate the effect of the MTP setting. With two samples per preset and prompt, small differences can be run-to-run variation.
+
+[All 80 requests, including hashes and timings](context-v1.6.0.csv) · [Coding preset chart](context-v1.6.0.png)
+
 ## Coding preset
+
+### Earlier experiments
 
 The [earlier comparison across 45 fresh starts](OPTIMIZATION_LOG.md#2026-12-14--matched-preset-timing-on-45-fresh-starts) used stock Qwen4, 22 patches and thinking disabled. For fresh 63K prompts, coding returned the first token 0.39 seconds sooner and improved prefill throughput by 2.76%. Decode stayed within normal variation.
 
-Open [the context report](context-benchmark.html) locally to explore 0.5K to 256K tokens. The [80-request sweep](OPTIMIZATION_LOG.md#2026-12-14--llm-context-benchmarks-from-05k-to-256k) used Ivan Fioravanti’s LLM Context Benchmarks. At 256K, coding returned the first token 2.37 seconds earlier for prose and 2.26 seconds earlier for code. Decode moved in opposite directions. The presets used different cache caps.
+Open [the context report](context-benchmark.html) locally to explore 0.5K to 256K tokens. The earlier [80-request sweep](OPTIMIZATION_LOG.md#2026-12-14--llm-context-benchmarks-from-05k-to-256k) used Ivan Fioravanti’s LLM Context Benchmarks. At 256K, coding returned the first token 2.37 seconds earlier for prose and 2.26 seconds earlier for code. Decode moved in opposite directions. The presets used different cache caps.
 
 | Earlier drafter comparison with regular prefill | MTP 4 | MTP 1 | DFlash2 7 | DFlash2 5 |
 |---|---:|---:|---:|---:|
