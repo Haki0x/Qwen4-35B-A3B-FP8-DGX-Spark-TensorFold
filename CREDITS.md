@@ -24,6 +24,10 @@ This repository is a thin layer of scripts and CUDA/Zig patches. Almost everythi
 - **[inkling-2-mini-rtx](https://github.com/lotar/inkling-2-mini-rtx)** by [lotar](https://github.com/lotar): design inspiration for engine-native thinking landing, content loop guard, and multi-turn tool repeat guard patterns adapted for Qwen4 in patches `0018`–`0020`.
 - [Ivan Fioravanti](https://github.com/ivanfioravanti) authored [LLM Context Benchmarks](https://github.com/ivanfioravanti/llm_context_benchmarks/tree/af6d8a42488bbc7686e34b7fb37b609a7e403b65), used here for the code and prose context sweep.
 
+## Tools
+
+- [Javier (@javierbits)](https://x.com/javierbits) authored [RepoBeagle](https://github.com/javierbits/repobeagle). The README badge links to his project.
+
 ## Issue reports
 
 - [@Shalsur](https://github.com/Shalsur) opened [issue #2](https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/issues/2) and documented the CUDA graph crash and workaround on DGX Spark. Patch `0023` addresses that report.

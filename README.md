@@ -3,12 +3,13 @@
 <p align="center">
   <sub>by <a href="https://github.com/Haki0x">Haki0x</a>
   <br>
-  <sub><b>Qwen4-35B-A3B-FP8 (`1207` MTP) + BF16 n-gram PLE</b> · 512K×4 / 1M×3 · patches <code>0001</code>–<code>0023</code> · 0-CVE Chainguard</sub>
+  <sub><b>Qwen4-35B-A3B-FP8 (`1207` MTP) + BF16 n-gram PLE</b> · 512K×4 / 1M×3 · patches <code>0001</code>–<code>0023</code> · <a href="https://huggingface.co/containers/devopsfortunato/qwen4-35b-a3b-spark-tensorfold">Shell-free Chainguard image</a></sub>
 </p>
 
 <p align="center">
   <a href="https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/actions/workflows/ci.yml"><img src="https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://github.com/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold/releases/latest"><img src="https://img.shields.io/github/v/release/Haki0x/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold?display_name=tag&amp;sort=semver" alt="Latest Release"></a>
+  <a href="https://github.com/javierbits/repobeagle"><img src=".github/repobeagle.svg" alt="RepoBeagle by Javier (@javierbits)"></a>
 </p>
 
 <p align="center">
