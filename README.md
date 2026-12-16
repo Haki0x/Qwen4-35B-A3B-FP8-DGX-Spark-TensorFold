@@ -40,16 +40,18 @@ Serve [**Qwen4-35B-A3B-FP8**](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) on 
 
 ## Performance
 
-On one DGX Spark, `PRESET=coding` returned the first token **3.07 s sooner for code** and **2.73 s sooner for prose** than `default` on the two longest prompts. Decode speed stayed within 1% on both.
+With `PRESET=coding` on one DGX Spark, Qwen4 generated **79.4 tok/s** for one client and **268.4 tok/s total** for four on short code prompts. Both rates include prompt processing.
+
+[![Qwen4 v1.6.0 on one DGX Spark. Four clients reached 240.2 tok/s for prose and 268.4 for code. Tool Eval Hard scored 91/100, SixCat 77.5%, Chronos 84/100 and Core 6 passed 33 of 38 tests.](docs/benchmarks-v1.6.0.png)](docs/benchmarks-v1.6.0.png)
+
+**Long context** · One client, cold prompts, median of three runs with 128 greedy output tokens and thinking off.
 
 | Input | Prefill | First token | Decode |
 |---|---:|---:|---:|
-| Code · 248,310 tokens | 4,665 tok/s | 53.38 s | 89.8 tok/s |
-| Prose · 260,595 tokens | 4,643 tok/s | 56.27 s | 71.6 tok/s |
+| Code · 248,310 tokens | 4,614 tok/s | 53.93 s | 90.5 tok/s |
+| Prose · 260,595 tokens | 4,576 tok/s | 57.01 s | 72.0 tok/s |
 
-![Qwen4 coding preset on one Spark. Prefill and decode rates by prompt size, with time to first token for code and prose.](docs/context-v1.6.0.png)
-
-[LLM Context Benchmarks](https://github.com/ivanfioravanti/llm_context_benchmarks/tree/af6d8a42488bbc7686e34b7fb37b609a7e403b65) by [Ivan Fioravanti](https://github.com/ivanfioravanti) · Coding preset medians, one stream, two runs per preset, 128 greedy output tokens, thinking off. [Results and method](docs/BENCHMARKS.md#long-context) · [All 80 requests](docs/context-v1.6.0.csv) · [Qwen4 vs AEON4, 1 and 4 streams](docs/BENCHMARKS.md#one-and-four-streams)
+[LLM Context Benchmarks](https://github.com/ivanfioravanti/llm_context_benchmarks/tree/af6d8a42488bbc7686e34b7fb37b609a7e403b65) by [Ivan Fioravanti](https://github.com/ivanfioravanti) · [1 and 4 streams](docs/BENCHMARKS.md#one-and-four-streams) · [Coding vs default](docs/BENCHMARKS.md#long-context) · [Quality results](docs/BENCHMARKS.md#stock-qwen4-and-aeon4) · [Release post on X](https://x.com/Haki0x/status/2133202461221351774)
 
 ---
 
