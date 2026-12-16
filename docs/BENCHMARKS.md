@@ -56,6 +56,29 @@ The runs compare whole presets. Cache sizes changed too, so the timings cannot i
 
 [All 80 requests, including hashes and timings](context-v1.6.0.csv) · [Coding preset chart](context-v1.6.0.png)
 
+## One and four streams
+
+On 16 December we ran the same 20 [LLM Context Benchmarks](https://github.com/ivanfioravanti/llm_context_benchmarks/tree/af6d8a42488bbc7686e34b7fb37b609a7e403b65) inputs with stock Qwen4 and opt-in AEON4. Both used `PRESET=coding`. Each checkpoint ran three times at each width. Four independent clients sent the same input together with separate cache salts. All 600 measured requests produced 128 greedy tokens with thinking off and zero cached tokens. Generated token IDs matched across widths and repetitions within each checkpoint. Speculative decoding counts varied for 13 of 40 model–prompt pairs.
+
+The table shows medians on the shortest and longest inputs. **1× decode** and **4× each** give output tokens per second per stream after the first token. **4× total** counts all 512 output tokens divided by elapsed time from the first request to the last completion, including prefill. **4× first token** is the median client wait.
+
+| Model | Input | Prompt tokens | 1× decode | 4× each | 4× total | 4× first token |
+|---|---|---:|---:|---:|---:|---:|
+| Qwen4 | Prose | 514 | 92.4 | 51.6 | 162.93 | 0.62 s |
+| AEON4 | Prose | 514 | 68.6 | 39.8 | 132.21 | 0.62 s |
+| Qwen4 | Code | 561 | 76.6 | 44.1 | 141.52 | 0.66 s |
+| AEON4 | Code | 561 | 72.2 | 41.3 | 134.92 | 0.66 s |
+| Qwen4 | Prose | 260,595 | 72.0 | 19.4 | 2.17 | 167.56 s |
+| AEON4 | Prose | 260,595 | 53.9 | 14.0 | 2.15 | 168.23 s |
+| Qwen4 | Code | 248,310 | 90.5 | 23.0 | 2.31 | 156.86 s |
+| AEON4 | Code | 248,310 | 73.1 | 19.3 | 2.29 | 159.97 s |
+
+The server handled four active requests at once in every four-stream batch. At the 32K code target and at every larger target for either corpus, the four output streams never all overlapped. The CSV leaves combined decode blank for these prompts. For all others, generation overlapped in all three trials. Combined decode counts 508 tokens over the interval from the first visible output to the last completion. This includes time spent waiting for slower streams to start generating. GPU thermal limits occurred during sustained load. Treat small differences cautiously.
+
+[All ten sizes, medians and ranges](streams-v1.6.0.csv) · [240 individual batches](stream-trials-v1.6.0.csv)
+
+The [preset comparison](#long-context) above uses a different run order, two observations per input and up to 15 cached tokens. Use this section for checkpoint and concurrency comparisons.
+
 ## Coding preset
 
 ### Earlier experiments

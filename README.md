@@ -48,7 +48,7 @@ On one DGX Spark, `PRESET=coding` returned the first token **3.07 s sooner for c
 
 ![Qwen4 coding preset on one Spark. Prefill and decode rates by prompt size, with time to first token for code and prose.](docs/context-v1.6.0.png)
 
-[LLM Context Benchmarks](https://github.com/ivanfioravanti/llm_context_benchmarks/tree/af6d8a42488bbc7686e34b7fb37b609a7e403b65) by [Ivan Fioravanti](https://github.com/ivanfioravanti) · Coding preset medians, one stream, two runs per preset, 128 greedy output tokens, thinking off. [Results and method](docs/BENCHMARKS.md#long-context) · [All 80 requests](docs/context-v1.6.0.csv)
+[LLM Context Benchmarks](https://github.com/ivanfioravanti/llm_context_benchmarks/tree/af6d8a42488bbc7686e34b7fb37b609a7e403b65) by [Ivan Fioravanti](https://github.com/ivanfioravanti) · Coding preset medians, one stream, two runs per preset, 128 greedy output tokens, thinking off. [Results and method](docs/BENCHMARKS.md#long-context) · [All 80 requests](docs/context-v1.6.0.csv) · [Qwen4 vs AEON4, 1 and 4 streams](docs/BENCHMARKS.md#one-and-four-streams)
 
 ---
 
