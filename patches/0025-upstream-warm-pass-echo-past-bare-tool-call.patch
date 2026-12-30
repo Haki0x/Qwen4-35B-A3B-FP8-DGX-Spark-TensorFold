@@ -1,0 +1,121 @@
+From acd889831751393193941146c3b01b48894b798c Mon Sep 17 00:00:00 2001
+From: ashhart <71890694+ashhart@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:08:22 +0000
+Subject: [PATCH] server(warm): keep echoing reasoning past a tool call made
+ without it (Fixes #12580)
+
+shouldEchoReasoning decided from the latest assistant message alone. In a
+tool loop the model can call a tool without reasoning, so a client that
+echoes reasoning sends that turn back without reasoning_content, and the
+next warm pass rendered the reply as if the client stripped it.
+
+A reasoning-free assistant turn with tool calls now defers to the earlier
+assistant messages. A plain reply without reasoning_content still means
+the client strips it, and a history of only reasoning-free tool calls
+still does not echo, so clients that strip reasoning keep today's guess.
+
+Backport note: adapted by hand to TensorFold 3d0b1b5, which has no
+`shouldEchoReasoning` or `clear_thinking` handling in warm.zig; the same rule
+is applied to `echoesReasoning`, and the upstream test cases that depend on
+`clear_thinking` are left out.
+---
+
+diff --git a/zig/src/server/warm.zig b/zig/src/server/warm.zig
+index c38579b013..7f1e549ff9 100644
+--- a/zig/src/server/warm.zig
++++ b/zig/src/server/warm.zig
+@@ -25,7 +25,7 @@ const Pass = struct {
+     }
+ };
+ 
+-/// Whether the client sends reasoning back: its latest assistant message has `reasoning_content`.
++/// Whether the client sends reasoning back: its latest assistant message, past reasoning-free tool calls, has it.
+ pub fn echoesReasoning(messages: Value) bool {
+     if (messages != .array) return false;
+     var i = messages.array.len;
+@@ -35,11 +35,18 @@ pub fn echoesReasoning(messages: Value) bool {
+         if (m != .object) continue;
+         const role = m.get("role") orelse continue;
+         if (role != .string or !std.mem.eql(u8, role.string, "assistant")) continue;
+-        return m.get("reasoning_content") != null;
++        if (m.get("reasoning_content") != null) return true;
++        // a tool call made without reasoning has none to echo, so an earlier assistant message decides
++        if (!callsTools(m)) return false;
+     }
+     return false;
+ }
+ 
++fn callsTools(m: Value) bool {
++    const calls = m.get("tool_calls") orelse return false;
++    return calls == .array and calls.array.len > 0;
++}
++
+ /// Prefill the conversation, the reply as its client will send it back and the next turn's opening (warm_turns).
+ pub fn reply(srv: *Server, input: chat.Input, message: Value, reasoning: ?[]const u8, thinking: bool, effort: ?[]const u8, prompt_len: usize, structured: bool) void {
+     if (!srv.info.warm_turns or input.prompt != null or input.messages != .array) return;
+diff --git a/zig/src/server/warm_reasoning_test.zig b/zig/src/server/warm_reasoning_test.zig
+index edfb25ae8d..ce03d515c8 100644
+--- a/zig/src/server/warm_reasoning_test.zig
++++ b/zig/src/server/warm_reasoning_test.zig
+@@ -122,3 +122,61 @@ test "warm turns: echoesReasoning reads the latest assistant message, and a conv
+     try std.testing.expect(!echoes((try json.parse(a, "[{\"role\":\"assistant\",\"content\":\"a\",\"reasoning_content\":\"r\"},{\"role\":\"assistant\",\"content\":\"b\"},{\"role\":\"user\",\"content\":\"x\"}]")).ok));
+     try std.testing.expect(!echoes(.null));
+ }
++
++test "warm turns: #12580 a tool call made without reasoning keeps the guess echoing the client's earlier reasoning" {
++    var shown: Shown = .{};
++    const t = shown.text();
++    defer std.testing.allocator.destroy(t.vtable);
++    var backend: Thinking = .{ .inner = .{ .reply = reply, .warm_turns = true } };
++    const eng = backend.engine();
++    defer std.testing.allocator.destroy(eng.vtable);
++    defer std.testing.allocator.free(backend.inner.prompt);
++    defer std.testing.allocator.free(backend.inner.background_prompt);
++    const srv = try server.Server.init(std.testing.allocator, std.testing.io, eng, t, .{
++        .served_name = "m",
++        .model_ids = &.{"m"},
++        .enable_thinking = true,
++        .use_drafts = false,
++    }, null);
++    defer srv.deinit();
++
++    const call = "\"tool_calls\":[{\"id\":\"call_N\",\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"arguments\":\"{}\"}}]";
++    const loop = "{\"model\":\"m\",\"max_tokens\":64,\"messages\":[{\"role\":\"user\",\"content\":\"go\"},{\"role\":\"assistant\",\"content\":\"Before.\",\"reasoning_content\":\"Earlier.\"," ++ call ++ "},{\"role\":\"tool\",\"tool_call_id\":\"call_N\",\"content\":\"x\"},{\"role\":\"assistant\",\"content\":\"Again.\"," ++ call ++ "},{\"role\":\"tool\",\"tool_call_id\":\"call_N\",\"content\":\"y\"}]" ++ tools;
++    const got = try late.exchange(srv, "/v1/chat/completions", loop);
++    defer std.testing.allocator.free(got.body);
++    try std.testing.expectEqual(@as(u16, 200), got.status);
++    const w = try warmed(&backend);
++    defer std.testing.allocator.free(w);
++    try std.testing.expect(std.mem.indexOf(u8, w, "[assistant]<r>Earlier.</r>Before.") != null);
++    try std.testing.expect(std.mem.indexOf(u8, w, "[assistant]Again.") != null);
++    try std.testing.expect(std.mem.indexOf(u8, w, "[assistant]<r>Because.</r>Before.") != null);
++}
++
++test "warm turns: #12580 shouldEchoReasoning looks past reasoning-free tool calls, never past a plain reply" {
++    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    const echo = @import("warm.zig").echoesReasoning;
++    const call = "\"tool_calls\":[{\"id\":\"c\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]";
++    const user = "{\"role\":\"user\",\"content\":\"go\"}";
++    const tool = "{\"role\":\"tool\",\"tool_call_id\":\"c\",\"content\":\"x\"}";
++    const thought = "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r\"," ++ call ++ "}";
++    const bare = "{\"role\":\"assistant\",\"content\":\"\"," ++ call ++ "}";
++    const cases = [_]struct { messages: []const u8, want: bool }{
++        .{ .messages = "[" ++ user ++ "," ++ thought ++ "," ++ tool ++ "," ++ bare ++ "," ++ tool ++ "]", .want = true },
++        .{ .messages = "[" ++ user ++ "," ++ thought ++ "," ++ tool ++ "," ++ bare ++ "," ++ tool ++ "," ++ bare ++ "," ++ tool ++ "]", .want = true },
++        .{ .messages = "[" ++ user ++ ",{\"role\":\"assistant\",\"content\":\"a\",\"reasoning_content\":\"\"}," ++ user ++ "," ++ bare ++ "," ++ tool ++ "]", .want = true },
++        .{ .messages = "[" ++ user ++ ",{\"role\":\"assistant\",\"content\":\"a\",\"reasoning_content\":null}," ++ user ++ "," ++ bare ++ "," ++ tool ++ "]", .want = true },
++        .{ .messages = "[" ++ user ++ "," ++ bare ++ "," ++ tool ++ "," ++ bare ++ "," ++ tool ++ "]", .want = false },
++        .{ .messages = "[" ++ user ++ "," ++ bare ++ "," ++ tool ++ "]", .want = false },
++        .{ .messages = "[" ++ user ++ ",{\"role\":\"assistant\",\"content\":\"a\"}," ++ user ++ "," ++ bare ++ "," ++ tool ++ "]", .want = false },
++        .{ .messages = "[" ++ user ++ "," ++ thought ++ "," ++ tool ++ ",{\"role\":\"assistant\",\"content\":\"done\"}," ++ user ++ "]", .want = false },
++        .{ .messages = "[" ++ user ++ "," ++ thought ++ "," ++ tool ++ ",{\"role\":\"assistant\",\"content\":\"done\",\"tool_calls\":[]}," ++ user ++ "]", .want = false },
++        .{ .messages = "[" ++ user ++ "," ++ thought ++ "," ++ tool ++ ",{\"role\":\"assistant\",\"content\":\"done\",\"tool_calls\":null}," ++ user ++ "]", .want = false },
++        .{ .messages = "[" ++ user ++ "]", .want = false },
++    };
++    for (cases, 0..) |c, i| {
++        errdefer std.debug.print("case {d}\n", .{i});
++        try std.testing.expectEqual(c.want, echo((try json.parse(a, c.messages)).ok));
++    }
++}
